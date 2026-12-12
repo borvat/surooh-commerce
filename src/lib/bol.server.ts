@@ -1,9 +1,9 @@
 // Server-only: bol.com Retailer API + credential encryption. Never import from client code.
-import { parseCsv } from "@/lib/csv";
+
 
 const API = "https://api.bol.com";
 const V10_JSON = "application/vnd.retailer.v10+json";
-const V10_CSV = "application/vnd.retailer.v10+csv";
+const OFFERS = "application/vnd.retailer.v11+json";
 
 const b64 = (u: Uint8Array) => btoa(String.fromCharCode(...u));
 const unb64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
@@ -44,20 +44,8 @@ async function call(token: string, path: string, init: RequestInit & { accept?: 
     headers: { Authorization: `Bearer ${token}`, Accept: init.accept ?? V10_JSON, ...(init.body ? { "Content-Type": V10_JSON } : {}) },
   });
   const text = await res.text();
-  if (!res.ok) throw new Error(`bol.com ${path} failed [${res.status}]: ${text.slice(0, 300)}`);
+  if (!res.ok) throw new Error(`bol.com ${path.split("?")[0]} failed [${res.status}]: ${text.slice(0, 300)}`);
   return text;
-}
-
-type ProcessStatus = { processStatusId?: string | number; status?: string; entityId?: string; errorMessage?: string };
-
-export async function startOfferExport(token: string) {
-  const ps = JSON.parse(await call(token, "/retailer/offers/export", { method: "POST", body: JSON.stringify({ format: "CSV" }) })) as ProcessStatus;
-  if (!ps.processStatusId) throw new Error("bol.com did not start the export");
-  return String(ps.processStatusId);
-}
-
-export async function checkProcess(token: string, id: string) {
-  return JSON.parse(await call(token, `/shared/process-status/${encodeURIComponent(id)}`)) as ProcessStatus;
 }
 
 export type BolOffer = {
@@ -66,35 +54,32 @@ export type BolOffer = {
   forSale: boolean | null; modifiedAt: string | null; countries: string[] | null;
 };
 
-const pick = (r: Record<string, string>, ...keys: string[]) => {
-  for (const k of keys) {
-    const hit = Object.keys(r).find((x) => x.toLowerCase() === k.toLowerCase());
-    if (hit && r[hit] !== undefined && r[hit] !== "") return r[hit]!;
-  }
-  return null;
-};
-const int = (v: string | null) => (v == null || v === "" || isNaN(Number(v)) ? null : Math.trunc(Number(v)));
-
-export async function downloadOfferExport(token: string, reportId: string): Promise<BolOffer[]> {
-  const csv = await call(token, `/retailer/offers/export/${encodeURIComponent(reportId)}`, { accept: V10_CSV });
-  return parseCsv(csv)
-    .map((r) => {
-      const onHold = pick(r, "onHoldByRetailer");
-      const fm = (pick(r, "fulfilmentType", "fulfilmentMethod", "fulfillmentMethod") ?? "FBR").toUpperCase();
-      return {
-        offerId: pick(r, "offerId") ?? "",
-        ean: pick(r, "ean"),
-        reference: pick(r, "referenceCode", "reference"),
-        title: pick(r, "unknownProductTitle", "title"),
-        stock: int(pick(r, "stockAmount", "stock")),
-        correctedStock: int(pick(r, "correctedStock")),
-        fulfilmentMethod: fm === "FBB" || fm === "LVB" ? ("FBB" as const) : ("FBR" as const),
-        forSale: onHold == null ? null : onHold.toLowerCase() !== "true",
-        modifiedAt: pick(r, "mutationDateTime"),
-        countries: null,
-      };
-    })
-    .filter((o) => o.offerId);
+export async function listBolOffers(token: string): Promise<BolOffer[]> {
+  const result: BolOffer[] = [];
+  const seen = new Set<string>();
+  const cursors = new Set<string>();
+  let cursor: string | null | undefined;
+  do {
+    const params = new URLSearchParams({ "page-size": "100" });
+    if (cursor) params.set("cursor", cursor);
+    const data = JSON.parse(await call(token, "/retailer/offers?" + params, { accept: OFFERS }));
+    if (!Array.isArray(data?.offers) || !data.page || typeof data.page !== "object" || Array.isArray(data.page))
+      throw new Error("Incomplete offers page");
+    for (const raw of data.offers) {
+      const row = mapOffer(raw);
+      if (seen.has(row.offerId)) throw new Error("Duplicate offer in snapshot");
+      seen.add(row.offerId);
+      result.push(row);
+    }
+    cursor = data.page.nextCursor;
+    if (cursor != null) {
+      if (typeof cursor !== "string" || !cursor || cursors.has(cursor) || cursors.size >= 1000)
+        throw new Error("Invalid offer cursor");
+      cursors.add(cursor);
+    }
+  } while (cursor);
+  if (!result.length) throw new Error("Empty snapshot requires manual verification");
+  return result;
 }
 
 export type BolRetailer = {
@@ -120,29 +105,34 @@ type RawOffer = {
   pricing?: { bundlePrices?: { quantity?: number; unitPrice?: number }[] };
   stock?: { amount?: number; correctedStock?: number };
   fulfilment?: { method?: string };
-  store?: { productTitle?: string; visible?: { countryCode?: string }[] };
-  condition?: { name?: string };
+  lastModifiedDateTime?: string;
+  condition?: { category?: string };
+  countryAvailabilities?: {countryCode: string; forSale: boolean}[];
 };
 
-/** Full offer record: real product title, selling price, stock, countries. */
-export async function fetchOfferDetail(token: string, offerId: string): Promise<OfferDetail> {
-  const o = JSON.parse(await call(token, `/retailer/offers/${encodeURIComponent(offerId)}`)) as RawOffer;
-  const single = o.pricing?.bundlePrices?.find((b) => (b.quantity ?? 1) === 1) ?? o.pricing?.bundlePrices?.[0];
-  const fm = (o.fulfilment?.method ?? "FBR").toUpperCase();
-  const countries = (o.store?.visible ?? []).map((v) => v.countryCode).filter((c): c is string => !!c);
+function mapOffer(o: RawOffer): BolOffer & OfferDetail {
+  const fm = o.fulfilment?.method;
+  if (!o.offerId || !o.ean || (fm !== "FBB" && fm !== "FBR") || typeof o.onHoldByRetailer !== "boolean")
+    throw new Error("Incomplete v11 offer");
+  const markets = o.countryAvailabilities ?? [];
+  if (!markets.every(m => m.countryCode && typeof m.forSale === "boolean")) throw new Error("Invalid markets");
   return {
-    offerId: o.offerId ?? offerId,
-    ean: o.ean ?? null,
-    reference: o.reference ?? null,
-    title: o.store?.productTitle ?? null,
-    unitPrice: typeof single?.unitPrice === "number" ? single.unitPrice : null,
-    stock: o.stock?.amount ?? null,
-    correctedStock: o.stock?.correctedStock ?? null,
-    fulfilmentMethod: fm === "FBB" || fm === "LVB" ? "FBB" : "FBR",
-    forSale: o.onHoldByRetailer == null ? null : !o.onHoldByRetailer,
-    condition: o.condition?.name ?? null,
-    countries: countries.length ? countries : null,
+    offerId: o.offerId, ean: o.ean, reference: o.reference ?? null, title: null,
+    stock: o.stock?.amount ?? null, correctedStock: o.stock?.correctedStock ?? null,
+    fulfilmentMethod: fm, modifiedAt: o.lastModifiedDateTime ?? null,
+    unitPrice: o.pricing?.bundlePrices?.find(b => b.quantity === 1)?.unitPrice ?? null,
+    condition: o.condition?.category ?? null,
+    countries: markets.length ? markets.filter(m => m.forSale && !o.onHoldByRetailer).map(m => m.countryCode) : null,
+    forSale: o.onHoldByRetailer ? false : markets.length ? markets.some(m => m.forSale) : null,
   };
+}
+
+/** v11 has no title. Catalog enrichment owns the title. */
+export async function fetchOfferDetail(token: string, offerId: string): Promise<OfferDetail> {
+  if (!/^[a-zA-Z0-9_-]+$/.test(offerId)) throw new Error("Invalid offer ID");
+  const o = JSON.parse(await call(token, "/retailer/offers/" + encodeURIComponent(offerId), { accept: OFFERS }));
+  if (o?.offerId !== offerId) throw new Error("Offer mismatch");
+  return mapOffer(o);
 }
 
 /** Official bol.com product photo for an EAN, or null when bol has none. */

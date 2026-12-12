@@ -11,7 +11,7 @@ import {
   allBomLines, allComponents, listProductAttributes, listFamilies, allProducts, channelCredentialStatus, errMsg, listCatalogListings, listChannels, listProductLinks,
   setBundleContents, setChannelCompany,
 } from "@/lib/inventory";
-import { saveBolCredentials, startBolImport, checkBolImport, importDemoOffers, syncBolShop, enrichBolCatalog, syncBolAttributes, type ImportSummary } from "@/lib/bol.functions";
+import { saveBolCredentials, startBolImport, importDemoOffers, syncBolShop, enrichBolCatalog, syncBolAttributes, type ImportSummary } from "@/lib/bol.functions";
 import { usePermissions } from "@/lib/auth";
 import { fmtDate } from "@/components/app/ui-bits";
 import { Card, Tag } from "@/components/app/page";
@@ -159,7 +159,6 @@ export function AccountCards({ compact = false }: { compact?: boolean }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [progress, setProgress] = useState<Record<string, string>>({});
   const start = useServerFn(startBolImport);
-  const check = useServerFn(checkBolImport);
   const demo = useServerFn(importDemoOffers);
   const shop = useServerFn(syncBolShop);
   const enrich = useServerFn(enrichBolCatalog);
@@ -209,17 +208,8 @@ export function AccountCards({ compact = false }: { compact?: boolean }) {
       let res: ImportSummary;
       if (useDemo) res = await demo({ data: { channelId } });
       else {
-        const { processId } = await start({ data: { channelId } });
-        toast.info("bol.com يجهّز قائمة منتجاتك… قد يستغرق ذلك دقيقة");
-        note(channelId, "bol.com يجهّز قائمة منتجاتك…");
-        let out: Awaited<ReturnType<typeof check>> | null = null;
-        for (let i = 0; i < 60; i++) {
-          await new Promise((r) => setTimeout(r, 5000));
-          out = await check({ data: { channelId, processId } });
-          if (out.state === "done") break;
-        }
-        if (!out || out.state !== "done") throw new Error("bol.com لم ينهِ التجهيز بعد. حاول مرة أخرى بعد قليل.");
-        res = out.result;
+        note(channelId, "جارٍ تحميل صفحات عروض bol.com…");
+        res = (await start({ data: { channelId } })).result;
       }
       setSummary((s) => ({ ...s, [channelId]: res }));
       toast.success(`تم سحب ${res.imported} منتج من حساب bol · ${res.needs_review} بحاجة ربط/مراجعة · ${res.bundles} محدد كبندل`, { duration: 8000 });

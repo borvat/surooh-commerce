@@ -59,28 +59,10 @@ export const startBolImport = createServerFn({ method: "POST" })
   .inputValidator((d) => z.object({ channelId: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     await requireAdminForChannel(context, data.channelId);
-    const { startOfferExport } = await import("./bol.server");
-    try {
-      const token = await loadToken(data.channelId);
-      return { processId: await startOfferExport(token) };
-    } catch (e) {
-      await context.supabase.rpc("set_channel_status", { _channel_id: data.channelId, _status: "error", _message: msg(e) });
-      throw e;
-    }
-  });
-
-export const checkBolImport = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .inputValidator((d) => z.object({ channelId: z.string().uuid(), processId: z.string().min(1).max(100) }).parse(d))
-  .handler(async ({ data, context }) => {
-    await requireAdminForChannel(context, data.channelId);
-    const { checkProcess, downloadOfferExport } = await import("./bol.server");
+    const { listBolOffers } = await import("./bol.server");
     const token = await loadToken(data.channelId);
-    const ps = await checkProcess(token, data.processId);
-    if (ps.status === "PENDING") return { state: "pending" as const };
-    if (ps.status !== "SUCCESS" || !ps.entityId) throw new Error(`bol.com export failed: ${ps.errorMessage ?? ps.status}`);
-    const offers = await downloadOfferExport(token, ps.entityId);
-    const { data: res, error } = await context.supabase.rpc("upsert_bol_offers", { _channel_id: data.channelId, _offers: offers, _full: true });
+    const offers = await listBolOffers(token);
+    const { data: res, error } = await context.supabase.rpc("upsert_bol_offers", { _channel_id: data.channelId, _offers: offers, _full: false });
     if (error) throw new Error(error.message);
     return { state: "done" as const, result: res as ImportSummary };
   });

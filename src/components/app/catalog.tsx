@@ -11,7 +11,8 @@ import {
   allBomLines, allComponents, listProductAttributes, listFamilies, allProducts, channelCredentialStatus, errMsg, listCatalogListings, listChannels, listProductLinks,
   setBundleContents, setChannelCompany, listFbbInventory,
 } from "@/lib/inventory";
-import { saveBolCredentials, startBolImport, importDemoOffers, enrichBolCatalog, type ImportSummary } from "@/lib/bol.functions";
+import { saveBolCredentials, importDemoOffers, type ImportSummary } from "@/lib/bol.functions";
+import { SyncEnginePanel } from "@/components/app/sync-engine";
 import { usePermissions } from "@/lib/auth";
 import { fmtDate } from "@/components/app/ui-bits";
 import { Card, Tag } from "@/components/app/page";
@@ -183,72 +184,19 @@ export function AccountCards({ compact = false }: { compact?: boolean }) {
   const [companyFor, setCompanyFor] = useState<{ id: string; label: string; company: Company } | null>(null);
   const [summary, setSummary] = useState<Record<string, ImportSummary>>({});
   const [busy, setBusy] = useState<string | null>(null);
-  const [progress, setProgress] = useState<Record<string, string>>({});
-  const start = useServerFn(startBolImport);
   const demo = useServerFn(importDemoOffers);
-  const enrich = useServerFn(enrichBolCatalog);
-
-  const note = (id: string, text: string) => setProgress((p) => ({ ...p, [id]: text }));
-
-  // Cursor batches visit every listing at most once per pass, including failed rows.
-  async function details(channelId: string, force: boolean) {
-    let processed = 0, failed = 0, stale = 0;
-    let after: string | null = null;
-    for (let i = 0; i < 200; i++) {
-      const r = await enrich({ data: { channelId, limit: 30, force, after } });
-      processed += r.processed;
-      failed += r.failed;
-      stale += r.stale;
-      note(channelId, `جارٍ استكمال الكتالوج… ${processed} مكتمل · ${failed + stale} يحتاج إعادة محاولة`);
-      qc.invalidateQueries({ queryKey: ["catalog-listings"] });
-      qc.invalidateQueries({ queryKey: ["product-links"] });
-      qc.invalidateQueries({ queryKey: ["products-all"] });
-      if (r.done) return { processed, failed, stale };
-      if (!r.next || r.next === after) throw new Error("تعذر التقدم في مزامنة الكتالوج");
-      after = r.next;
-    }
-    throw new Error("اكتمل جزء من الكتالوج فقط؛ أعد المحاولة لاستكماله");
-  }
-
-  async function pull(channelId: string, useDemo: boolean, force = false) {
+  async function pullDemo(channelId: string) {
     setBusy(channelId);
-    setSummary(s => { const next = { ...s }; delete next[channelId]; return next; });
     try {
-      let res: ImportSummary;
-      if (useDemo) res = await demo({ data: { channelId } });
-      else {
-        note(channelId, "جارٍ التحقق من الحساب وسحب عروض ومخزون bol…");
-        let out = await start({ data: { channelId, confirmEmpty: false } });
-        if (out.state === "empty_requires_confirmation") {
-          if (!window.confirm("أعاد حساب bol قائمة عروض فارغة. هل تؤكد إعادة التحقق وتعطيل العروض المحلية القديمة إذا بقيت القائمة فارغة؟")) {
-            toast.info("لم تتغير العروض المحلية");
-            return;
-          }
-          out = await start({ data: { channelId, confirmEmpty: true } });
-        }
-        if (out.state !== "done") throw new Error("لم يُعتمد الاستيراد");
-        res = out.result;
-      }
+      const res = await demo({ data: { channelId } });
       setSummary(s => ({ ...s, [channelId]: res }));
-      toast.success(`تم سحب ${res.imported} عرض · تعطيل ${res.deactivated ?? 0} عرض قديم`);
+      toast.success(`تم استيراد ${res.imported} عرض تجريبي`);
       qc.invalidateQueries();
-      if (!useDemo) {
-        const stats = await details(channelId, force);
-        if (stats.failed + stats.stale > 0) toast.warning(`الأسعار والعروض محدّثة؛ ${stats.failed + stats.stale} عرض يحتاج إعادة إثراء`);
-        else toast.success(`تم استكمال بيانات ${stats.processed} عرض`);
-        qc.invalidateQueries();
-      }
     } catch (e) {
       toast.error(errMsg(e));
-      qc.invalidateQueries();
     } finally {
-      note(channelId, "");
       setBusy(null);
     }
-  }
-
-  function refreshDetails(channelId: string, force: boolean) {
-    return pull(channelId, false, force);
   }
 
   return (
@@ -257,7 +205,7 @@ export function AccountCards({ compact = false }: { compact?: boolean }) {
         {channels.map((c, i) => {
           const cred = (creds.data ?? []).find((x) => x.channel_id === c.id);
           const count = listings.filter((l) => l.channel_id === c.id).length;
-          const connected = c.status === "connected" && cred?.status === "verified";
+          const connected = c.active && c.status === "connected" && cred?.status === "verified";
           const s = summary[c.id];
           const label = c.retailer_name ?? `bol.com الحساب ${i + 1}`;
           const info = (c.retailer_info ?? {}) as { retailerRating?: { rating?: number | string } & Record<string, unknown>; registrationDate?: string; topRetailer?: boolean; ratingMethod?: string };
@@ -292,7 +240,7 @@ export function AccountCards({ compact = false }: { compact?: boolean }) {
               {!compact && <CompanyDetails company={company} />}
               {!compact && (c.bol_fbb_state === "synced" || c.bol_fbb_synced_at) && <FbbInventoryPanel channelId={c.id} stale={c.bol_fbb_state !== "synced" || c.bol_import_state === "failed"} />}
               {(c.status === "error" || c.bol_import_state === "failed") && c.last_sync_message && <p className="rounded bg-destructive/10 p-2 text-xs text-destructive" dir="ltr">{c.last_sync_message}</p>}
-              {progress[c.id] && <p className="rounded bg-accent/60 p-2 text-xs">{progress[c.id]}</p>}
+              {(connected || c.retailer_id) && <SyncEnginePanel channelId={c.id} isAdmin={perm.isAdmin} connected={connected} compact={compact} />}
               {s && (
                 <div className="rounded-lg bg-success/10 p-3 text-sm">
                   <div className="flex items-center gap-2 font-medium"><CheckCircle2 className="h-4 w-4 text-success" /> تم سحب {s.imported} عرض من حساب bol</div>
@@ -304,14 +252,12 @@ export function AccountCards({ compact = false }: { compact?: boolean }) {
               {perm.isAdmin && (
                 <div className="flex flex-wrap gap-2">
                   <Button size="lg" variant={connected ? "outline" : "default"} onClick={() => setConnect({ id: c.id, label: `bol.com الحساب ${i + 1}` })}>{connected ? "تغيير بيانات الربط" : "ربط الحساب"}</Button>
-                  <Button size="lg" variant={connected ? "default" : "outline"} disabled={!connected || busy !== null} onClick={() => pull(c.id, false)}>{busy === c.id ? "جارٍ العمل…" : "سحب المنتجات الآن"}</Button>
-                  {connected && count > 0 && <Button size="lg" variant="outline" disabled={busy !== null} onClick={() => refreshDetails(c.id, true)}>تحديث الأسماء والصور والأسعار</Button>}
                   <Button size="lg" variant="outline" onClick={() => setCompanyFor({ id: c.id, label, company })}>بيانات الشركة</Button>
                   {count > 0 && <Button size="lg" variant="ghost" asChild><Link to="/products">عرض المنتجات</Link></Button>}
                 </div>
               )}
               {perm.isAdmin && !connected && !cred && !c.retailer_id && (
-                <button className="text-start text-xs text-muted-foreground underline" disabled={busy !== null} onClick={() => pull(c.id, true)}>
+                <button className="text-start text-xs text-muted-foreground underline" disabled={busy !== null} onClick={() => pullDemo(c.id)}>
                   ليس لديك بيانات الربط الآن؟ جرّب ببيانات تجريبية
                 </button>
               )}

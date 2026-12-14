@@ -14,6 +14,31 @@ export type Database = {
   }
   public: {
     Tables: {
+      sync_jobs: {
+        Row: {
+          id: string; organization_id: string; channel_id: string; request_id: string;
+          requested_by: string; force_catalog: boolean; phase: "snapshot" | "catalog";
+          state: "queued" | "running" | "retry_wait" | "awaiting_confirmation" | "succeeded" | "partial" | "failed" | "cancelled";
+          attempt: number; lease_until: string | null; snapshot_at: string | null; catalog_cursor: string | null;
+          catalog_processed: number; catalog_failed: number; catalog_stale: number; snapshot_result: Json | null;
+          error_code: string | null; available_at: string; created_at: string; updated_at: string; finished_at: string | null;
+        }
+        Insert: never
+        Update: never
+        Relationships: []
+      }
+      sync_job_events: {
+        Row: {
+          id: number; job_id: string; channel_id: string; organization_id: string; actor_id: string;
+          phase: "snapshot" | "catalog";
+          state: "queued" | "running" | "retry_wait" | "awaiting_confirmation" | "succeeded" | "partial" | "failed" | "cancelled";
+          attempt: number; error_code: string | null; catalog_processed: number; catalog_failed: number;
+          catalog_stale: number; created_at: string;
+        }
+        Insert: never
+        Update: never
+        Relationships: []
+      }
       audit_log: {
         Row: {
           action: string
@@ -1343,6 +1368,19 @@ export type Database = {
       }
     }
     Views: {
+      v_sync_preview: {
+        Row: {
+          id: string; organization_id: string; channel_id: string; external_offer_id: string | null;
+          external_ean: string | null; product_sku: string | null;
+          fulfillment_method: Database["public"]["Enums"]["fulfillment_method"];
+          mapping_status: Database["public"]["Enums"]["mapping_status"];
+          observed_qty: number | null; observed_reference: string | null; desired_qty: number | null;
+          desired_reference: string | null; last_synced_at: string | null; last_product_sync_at: string | null;
+          reason: string;
+        }
+        Relationships: []
+      }
+
       v_component_availability: {
         Row: {
           active: boolean | null

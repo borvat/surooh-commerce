@@ -4,6 +4,13 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import type { BolRetailer } from "./bol.server";
+import {
+  runSyncStep,
+  isGlobalReadFailure,
+  type SyncClaim,
+  type ClaimedStep,
+  type SyncState,
+} from "./sync-engine";
 
 type Ctx = { userId: string; supabase: SupabaseClient<Database> };
 const channelInput = z.object({ channelId: z.string().uuid() });
@@ -12,13 +19,19 @@ type Channel = Pick<
   "id" | "organization_id" | "retailer_id" | "provider" | "active" | "status" | "is_demo" | "code"
 >;
 
-async function requireChannel(ctx: Ctx, channelId: string, admin: boolean): Promise<Channel> {
+async function requireChannel(
+  ctx: Ctx,
+  channelId: string,
+  admin: boolean,
+  allowInactive = false,
+): Promise<Channel> {
   const { data: ch, error } = await ctx.supabase
     .from("sales_channels")
     .select("id, organization_id, retailer_id, provider, active, status, is_demo, code")
     .eq("id", channelId)
     .maybeSingle();
-  if (error || !ch || ch.provider !== "bol" || !ch.active) throw new Error("Bol account not found");
+  if (error || !ch || ch.provider !== "bol" || (!ch.active && !allowInactive))
+    throw new Error("Bol account not found");
   if (admin) {
     const { data: ok, error: roleError } = await ctx.supabase.rpc("has_org_role", {
       _org: ch.organization_id,
@@ -44,11 +57,15 @@ async function credential(ch: Channel) {
 /** New SQL RPCs are restricted to service_role. The actor is the verified JWT subject. */
 type ServiceRpc =
   | "bol_store_connection"
-  | "bol_begin_import"
-  | "bol_fail_import"
-  | "bol_apply_snapshot"
   | "bol_apply_demo"
-  | "bol_apply_catalog_batch";
+  | "sync_enqueue"
+  | "sync_claim"
+  | "sync_commit_snapshot"
+  | "sync_catalog_rows"
+  | "sync_commit_catalog"
+  | "sync_fail"
+  | "sync_confirm_empty"
+  | "sync_cancel";
 async function serviceRpc<T>(
   name: ServiceRpc,
   ctx: Ctx,
@@ -139,57 +156,107 @@ export type ImportSummary = {
   fbb_items?: number;
 };
 
-export const startBolImport = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .inputValidator((d) => channelInput.extend({ confirmEmpty: z.boolean().default(false) }).parse(d))
-  .handler(async ({ data, context }) => {
-    const c = await connection(context, data.channelId);
-    const args = { _version: c.version, _retailer: c.retailer };
-    const run = await serviceRpc<string>("bol_begin_import", context, c.ch, args);
+// A request can be interrupted without losing its committed step or retry state.
+const jobInput = channelInput.extend({ jobId: z.string().uuid() });
+
+async function pinnedConnection(context: Ctx, channelId: string, claim: ClaimedStep) {
+  const c = await connection(context, channelId);
+  if (c.version !== claim.version || c.retailer !== claim.retailer)
+    throw new Error("Job connection changed");
+  return c;
+}
+async function readSnapshot(c: Connection) {
+  const { listBolOffers, listFbbInventory, BolHttpError } = await import("./bol.server");
+  return verifiedRead(c, async (token, info) => {
+    const offers = await listBolOffers(token);
+    let inventory;
     try {
-      const { listBolOffers, listFbbInventory, BolHttpError } = await import("./bol.server");
-      const snapshot = await verifiedRead(c, async (token, info) => {
-        const offers = await listBolOffers(token);
-        // FBB stock is an independent snapshot, not an additive quantity on FBR products.
-        let inventory;
-        try {
-          inventory = await listFbbInventory(token);
-        } catch (e) {
-          // A retailer without FBB entitlement may receive 403. Do not erase old inventory;
-          // a retailer that has FBB offers must provide a complete stock snapshot.
-          if (
-            !(e instanceof BolHttpError) ||
-            e.status !== 403 ||
-            offers.some((o) => o.fulfilmentMethod === "FBB")
-          )
-            throw e;
-          inventory = null;
-        }
-        return { offers, inventory, info };
-      });
-      if (!snapshot.offers.length && !data.confirmEmpty) {
-        await serviceRpc("bol_fail_import", context, c.ch, {
-          _run: run,
-          _message: "Empty snapshot requires owner confirmation",
-        });
-        return { state: "empty_requires_confirmation" as const };
-      }
-      // A second explicitly confirmed import must still actually be empty (or is applied as normal).
-      const result = await serviceRpc<ImportSummary>("bol_apply_snapshot", context, c.ch, {
-        ...args,
-        _run: run,
-        _info: snapshot.info,
-        _offers: snapshot.offers,
-        _inventory: snapshot.inventory,
-        _confirm_empty: data.confirmEmpty,
-      });
-      return { state: "done" as const, result };
+      inventory = await listFbbInventory(token);
     } catch (e) {
-      await serviceRpc("bol_fail_import", context, c.ch, { _run: run, _message: msg(e) }).catch(
-        () => undefined,
-      );
-      throw e;
+      if (
+        !(e instanceof BolHttpError) ||
+        e.status !== 403 ||
+        offers.some((o) => o.fulfilmentMethod === "FBB")
+      )
+        throw e;
+      inventory = null;
     }
+    return { offers, inventory, info };
+  });
+}
+
+export const enqueueBolSync = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) =>
+    channelInput
+      .extend({ requestId: z.string().uuid(), force: z.boolean().default(false) })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const ch = await requireChannel(context, data.channelId, true);
+    return serviceRpc<string>("sync_enqueue", context, ch, {
+      _request: data.requestId,
+      _force: data.force,
+    });
+  });
+
+export const advanceBolSync = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => jobInput.parse(d))
+  .handler(async ({ data, context }) => {
+    const ch = await requireChannel(context, data.channelId, true);
+    const job = { _job: data.jobId };
+    const fenced = (claim: ClaimedStep) => ({ ...job, _lease: claim.lease });
+    return runSyncStep({
+      claim: () => serviceRpc<SyncClaim>("sync_claim", context, ch, job),
+      readSnapshot: async (claim) => readSnapshot(await pinnedConnection(context, ch.id, claim)),
+      commitSnapshot: (claim, result) =>
+        serviceRpc<SyncState>("sync_commit_snapshot", context, ch, {
+          ...fenced(claim),
+          _info: result.info,
+          _offers: result.offers,
+          _inventory: result.inventory,
+        }),
+      readCatalog: async (claim) => {
+        const c = await pinnedConnection(context, ch.id, claim);
+        const rows = await serviceRpc<CatalogReadRow[]>(
+          "sync_catalog_rows",
+          context,
+          ch,
+          fenced(claim),
+        );
+        return readCatalogBatch(c, rows, claim.force);
+      },
+      commitCatalog: (claim, rows) =>
+        serviceRpc<SyncState>("sync_commit_catalog", context, ch, {
+          ...fenced(claim),
+          _rows: rows,
+        }),
+      fail: (claim, failure) =>
+        serviceRpc<SyncState>("sync_fail", context, ch, {
+          ...fenced(claim),
+          _code: failure.code,
+          _retry_after: failure.retryAfterSeconds,
+        }),
+    });
+  });
+
+export const confirmEmptySync = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => jobInput.parse(d))
+  .handler(async ({ data, context }) => {
+    const ch = await requireChannel(context, data.channelId, true);
+    await serviceRpc("sync_confirm_empty", context, ch, { _job: data.jobId });
+    return { ok: true };
+  });
+
+export const cancelBolSync = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => jobInput.parse(d))
+  .handler(async ({ data, context }) => {
+    const ch = await requireChannel(context, data.channelId, true, true);
+    await serviceRpc("sync_cancel", context, ch, { _job: data.jobId });
+    return { ok: true };
   });
 
 /** Cached public product ID is readable by members. Only verified admins can use a remote token. */
@@ -221,87 +288,58 @@ async function pooled<T, R>(items: T[], size: number, fn: (item: T) => Promise<R
   return out;
 }
 
-/** Keyset batches: each offer is visited once per pass, including force refresh. */
-export const enrichBolCatalog = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .inputValidator((d) =>
-    channelInput
-      .extend({
-        limit: z.number().int().min(1).max(60).default(30),
-        force: z.boolean().default(false),
-        after: z.string().uuid().nullable().default(null),
-      })
-      .parse(d),
-  )
-  .handler(async ({ data, context }) => {
-    const c = await connection(context, data.channelId);
-    let q = context.supabase
-      .from("channel_listings")
-      .select("id, external_ean, bol_product_id, last_synced_at", { count: "exact" })
-      .eq("channel_id", c.ch.id)
-      .eq("organization_id", c.ch.organization_id)
-      .eq("active", true)
-      .not("external_offer_id", "is", null)
-      .not("external_ean", "is", null);
-    if (!data.force) q = q.or("enriched_at.is.null,attrs_synced_at.is.null");
-    if (data.after) q = q.gt("id", data.after);
-    const { data: rows, count, error } = await q.order("id", { ascending: true }).limit(data.limit);
-    if (error) throw new Error(error.message);
-    if (!rows?.length)
-      return { done: true, processed: 0, failed: 0, stale: 0, remaining: 0, next: null };
-    const { fetchPrimaryImage, fetchBolProductId, fetchCatalogAttributes, BolHttpError } =
-      await import("./bol.server");
-    const payload = await verifiedRead(c, async (token) => {
-      const cached = new Map<
-        string,
-        Promise<{
-          title: string | null;
-          colour: string | null;
-          pack: number | null;
-          contents: string | null;
-          imageUrl: string | null;
-        }>
-      >();
-      return pooled(rows, 3, async (r) => {
-        const ean = r.external_ean!;
-        const base = { id: r.id, ean, snapshotAt: r.last_synced_at };
-        try {
-          let p = cached.get(ean);
-          if (!p) {
-            p = Promise.all([
-              fetchCatalogAttributes(token, ean),
-              fetchPrimaryImage(token, ean),
-            ]).then(([a, imageUrl]) => ({
+type CatalogReadRow = {
+  id: string;
+  external_ean: string;
+  bol_product_id: string | null;
+  last_synced_at: string;
+};
+
+/** Read only the pinned, database-selected batch; no browser-provided cursor or payload. */
+async function readCatalogBatch(c: Connection, rows: CatalogReadRow[], force: boolean) {
+  if (!rows.length) return [];
+  const { fetchPrimaryImage, fetchBolProductId, fetchCatalogAttributes } =
+    await import("./bol.server");
+  return verifiedRead(c, async (token) => {
+    const cached = new Map<
+      string,
+      Promise<{
+        title: string | null;
+        colour: string | null;
+        pack: number | null;
+        contents: string | null;
+        imageUrl: string | null;
+      }>
+    >();
+    return pooled(rows, 3, async (r) => {
+      const ean = r.external_ean;
+      const base = { id: r.id, ean, snapshotAt: r.last_synced_at, force };
+      try {
+        let p = cached.get(ean);
+        if (!p) {
+          p = Promise.all([fetchCatalogAttributes(token, ean), fetchPrimaryImage(token, ean)]).then(
+            ([a, imageUrl]) => ({
               title: a?.title ?? null,
               colour: a?.colour ?? null,
               pack: a?.pack ?? null,
               contents: a?.contents ?? null,
               imageUrl,
-            }));
-            cached.set(ean, p);
-          }
-          const a = await p;
-          const bolProductId = r.bol_product_id ?? (await fetchBolProductId(token, ean));
-          return { ...base, ...a, bolProductId, ok: true, force: data.force };
-        } catch (e) {
-          if (e instanceof BolHttpError && e.status === 401) throw e;
-          return { ...base, ok: false };
+            }),
+          );
+          cached.set(ean, p);
         }
-      });
+        const a = await p;
+        const bolProductId = r.bol_product_id ?? (await fetchBolProductId(token, ean));
+        return { ...base, ...a, bolProductId, ok: true };
+      } catch (e) {
+        // A global failure retries the *same* batch; a bad per-product response is visible as partial.
+        // 401 is rethrown so the verified-read adapter can refresh the token and repeat the batch.
+        if (isGlobalReadFailure(e)) throw e;
+        return { ...base, ok: false };
+      }
     });
-    const applied = await serviceRpc<{ processed: number; failed: number; stale: number }>(
-      "bol_apply_catalog_batch",
-      context,
-      c.ch,
-      {
-        _version: c.version,
-        _retailer: c.retailer,
-        _rows: payload,
-      },
-    );
-    const remaining = Math.max(0, (count ?? rows.length) - rows.length);
-    return { ...applied, done: remaining === 0, remaining, next: rows[rows.length - 1]!.id };
   });
+}
 
 const DEMO: Record<
   string,

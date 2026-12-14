@@ -38,8 +38,22 @@ export class BolHttpError extends Error {
   constructor(
     public readonly status: number,
     operation: string,
+    public readonly retryAfterSeconds = 0,
   ) {
     super(`bol.com ${operation} failed [${status}]`);
+    this.name = "BolHttpError";
+  }
+}
+export class BolNetworkError extends Error {
+  constructor(operation: string) {
+    super(`bol.com ${operation}: network error or timeout`);
+    this.name = "BolNetworkError";
+  }
+}
+export class BolIdentityError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "BolIdentityError";
   }
 }
 
@@ -62,8 +76,7 @@ async function request(
         signal: AbortSignal.timeout(20_000),
       });
     } catch {
-      if (!retry || attempt === 2)
-        throw new Error(`bol.com ${operation}: network error or timeout`);
+      if (!retry || attempt === 2) throw new BolNetworkError(operation);
       await sleep(250 * 2 ** attempt);
       continue;
     }
@@ -82,7 +95,11 @@ async function request(
       !Number.isFinite(after) ||
       after > 30_000
     )
-      throw new BolHttpError(response.status, operation);
+      throw new BolHttpError(
+        response.status,
+        operation,
+        Number.isFinite(after) ? Math.ceil(after / 1000) : 0,
+      );
     await response.body?.cancel();
     await sleep(after);
   }
@@ -318,7 +335,7 @@ export async function fetchRetailer(token: string): Promise<BolRetailer> {
   const raw = j["retailerId"];
   const id = typeof raw === "number" && Number.isSafeInteger(raw) && raw > 0 ? String(raw) : raw;
   if (typeof id !== "string" || !/^\d{1,32}$/.test(id) || /^0+$/.test(id))
-    throw new Error("Bol retailer identity unavailable");
+    throw new BolIdentityError("Bol retailer identity unavailable");
   return { ...j, retailerId: id } as BolRetailer;
 }
 
@@ -334,7 +351,7 @@ export async function withVerifiedBolRead<T>(
       const token = await bolToken(clientId, secret);
       const info = await fetchRetailer(token);
       if (info.retailerId !== expectedRetailer)
-        throw new Error("Bol retailer identity mismatch; import cancelled");
+        throw new BolIdentityError("Bol retailer identity mismatch; import cancelled");
       return await read(token, info);
     } catch (e) {
       if (!(e instanceof BolHttpError) || e.status !== 401 || attempt !== 0) throw e;

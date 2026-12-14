@@ -1534,6 +1534,19 @@ export type Database = {
       }
     }
     Functions: {
+      sync_control_overview: {
+        Args: { _filter: string; _search: string; _page: number }
+        Returns: Json
+      }
+      sync_control_jobs: {
+        Args: { _channel: string | null; _filter: string; _search: string; _page: number }
+        Returns: Json
+      }
+      sync_control_drift: {
+        Args: { _channel: string | null; _filter: string; _search: string; _page: number }
+        Returns: Json
+      }
+
       _apply_stock: {
         Args: {
           _component: string

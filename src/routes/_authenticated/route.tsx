@@ -1,6 +1,6 @@
 import { createFileRoute, Outlet, redirect, Link, useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { Home, LogOut, Boxes, Package, ShoppingCart, History, Store, Settings, Layers, ScanSearch } from "lucide-react";
+import { Home, LogOut, Boxes, Package, ShoppingCart, History, Store, Settings, Layers, ScanSearch, Activity } from "lucide-react";
 
 const NAV = [
   { to: "/dashboard", label: "الرئيسية", Icon: Home },
@@ -10,6 +10,7 @@ const NAV = [
   { to: "/components", label: "المخزون", Icon: Boxes },
   { to: "/orders", label: "الطلبات", Icon: ShoppingCart },
   { to: "/channels", label: "حسابات bol", Icon: Store },
+  { to: "/sync-control", label: "مركز المزامنة", Icon: Activity },
   { to: "/movements", label: "السجل", Icon: History },
   { to: "/settings", label: "الإعدادات", Icon: Settings },
 ] as const;

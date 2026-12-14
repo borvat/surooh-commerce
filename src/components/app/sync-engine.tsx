@@ -11,42 +11,11 @@ import {
   confirmEmptySync,
   enqueueBolSync,
 } from "@/lib/bol.functions";
-import { isActiveSync, type SyncState } from "@/lib/sync-engine";
+import { isActiveSync } from "@/lib/sync-engine";
 import { listSyncEvents, listSyncJobs, listSyncPreview, type SyncJobRow } from "@/lib/sync-queries";
 
-const labels: Record<SyncState, [string, "success" | "warning" | "danger" | "neutral"]> = {
-  queued: ["في الطابور", "neutral"],
-  running: ["قيد التنفيذ", "warning"],
-  retry_wait: ["بانتظار إعادة المحاولة", "warning"],
-  awaiting_confirmation: ["تأكيد مطلوب", "warning"],
-  succeeded: ["مكتملة", "success"],
-  partial: ["مكتملة جزئيًا", "warning"],
-  failed: ["فشلت", "danger"],
-  cancelled: ["ألغيت", "neutral"],
-};
-const errors: Record<string, string> = {
-  RATE_LIMIT: "حد طلبات Bol",
-  UPSTREAM_UNAVAILABLE: "خدمة Bol غير متاحة",
-  NETWORK: "انقطاع الاتصال",
-  AUTHORIZATION: "مشكلة في صلاحيات الحساب",
-  INVALID_RESPONSE: "رد غير صالح من Bol",
-  INTERNAL: "تعذر إكمال الخطوة",
-  EMPTY_SNAPSHOT: "قائمة عروض فارغة",
-  CONNECTION_OR_SNAPSHOT_CHANGED: "تغيّر الربط أو نسخة العروض",
-  LEASE_EXHAUSTED: "انتهت محاولات الاستئناف",
-};
-const reasons: Record<string, string> = {
-  DRIFT: "فرق قابل للمعاينة",
-  MATCHED: "متطابق",
-  ACCOUNT_UNVERIFIED: "الحساب غير مؤهل",
-  FBB: "يديره Bol",
-  INACTIVE: "عرض غير نشط",
-  UNCONFIRMED: "ربط غير مؤكد",
-  NO_STOCK_MODEL: "لا يوجد نموذج مخزون مؤكد",
-  STALE_SNAPSHOT: "بيانات غير حديثة",
-  UNKNOWN_REMOTE: "مخزون Bol غير معروف",
-  MISSING_MASTER_REFERENCE: "مرجع أساسي مفقود",
-};
+import { syncStateLabels, syncErrorLabels, syncReasonLabels } from "@/lib/sync-labels";
+
 function Pager({
   page,
   count,
@@ -147,7 +116,7 @@ function Preview({ channelId }: { channelId: string }) {
                           {r.desired_reference ?? "—"}
                         </div>
                       </td>
-                      <td className="p-2">{reasons[r.reason] ?? r.reason}</td>
+                      <td className="p-2">{syncReasonLabels[r.reason] ?? r.reason}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -160,11 +129,12 @@ function Preview({ channelId }: { channelId: string }) {
     </div>
   );
 }
-function Events({ channelId, jobId }: { channelId: string; jobId: string }) {
+export function SyncJobEvents({ channelId, jobId }: { channelId: string; jobId: string }) {
   const [page, setPage] = useState(0);
   const q = useQuery({
     queryKey: ["sync-events", channelId, jobId, page],
     queryFn: () => listSyncEvents(channelId, jobId, page),
+    refetchInterval: 30_000,
   });
   return (
     <div className="space-y-2 rounded border p-2 text-xs">
@@ -178,11 +148,21 @@ function Events({ channelId, jobId }: { channelId: string; jobId: string }) {
           {q.data.rows.map((e) => (
             <div className="flex flex-wrap justify-between gap-2 border-b pb-1" key={e.id}>
               <span>
-                {e.phase === "snapshot" ? "العروض والمخزون" : "الكتالوج"} · {labels[e.state][0]}{" "}
-                {e.attempt > 0 && `· محاولة ${e.attempt}`}
-                {e.error_code && ` · ${errors[e.error_code] ?? e.error_code}`}
+                {e.phase === "snapshot" ? "العروض والمخزون" : "الكتالوج"} ·{" "}
+                {syncStateLabels[e.state][0]} {e.attempt > 0 && `· محاولة ${e.attempt}`}
+                {e.error_code && ` · ${syncErrorLabels[e.error_code] ?? "خطأ غير مصنّف"}`}
               </span>
               <span className="text-muted-foreground">{fmtDate(e.created_at)}</span>
+              <div className="w-full text-muted-foreground">
+                {e.phase === "catalog" && (
+                  <span>
+                    {e.catalog_processed} إثراء · {e.catalog_failed + e.catalog_stale} مراجعة ·{" "}
+                  </span>
+                )}
+                <span title={e.actor_id}>
+                  المستخدم: <bdi>{e.actor_id.slice(-8)}</bdi>
+                </span>
+              </div>
             </div>
           ))}
           <Pager page={page} count={q.data.count} size={20} onPage={setPage} />
@@ -200,11 +180,11 @@ function JobStatus({ job }: { job: SyncJobRow }) {
   return (
     <div className="space-y-1 text-xs">
       <div className="flex items-center justify-between gap-2">
-        <Tag tone={labels[job.state][1]}>{labels[job.state][0]}</Tag>
+        <Tag tone={syncStateLabels[job.state][1]}>{syncStateLabels[job.state][0]}</Tag>
         <span>{job.phase === "snapshot" ? "العروض والمخزون" : "بيانات الكتالوج"}</span>
       </div>
       {job.error_code && (
-        <p className="text-muted-foreground">{errors[job.error_code] ?? job.error_code}</p>
+        <p className="text-muted-foreground">{syncErrorLabels[job.error_code] ?? job.error_code}</p>
       )}
       {job.state === "retry_wait" && (
         <p>
@@ -235,11 +215,13 @@ export function SyncEnginePanel({
   isAdmin,
   connected,
   compact = false,
+  showPreview = true,
 }: {
   channelId: string;
   isAdmin: boolean;
   connected: boolean;
   compact?: boolean;
+  showPreview?: boolean;
 }) {
   const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
@@ -267,6 +249,7 @@ export function SyncEnginePanel({
   const active = latest.data?.rows.find((j) => isActiveSync(j.state));
   const recent = active ?? latest.data?.rows[0];
   const refresh = () => {
+    void qc.invalidateQueries({ queryKey: ["sync-control"] });
     void qc.invalidateQueries({ queryKey: ["sync-jobs", channelId] });
     void qc.invalidateQueries({ queryKey: ["sync-events", channelId] });
     void qc.invalidateQueries({ queryKey: ["sync-preview", channelId] });
@@ -408,7 +391,7 @@ export function SyncEnginePanel({
         </Button>
       )}
       <div className="flex flex-wrap gap-2">
-        {!compact && (
+        {!compact && showPreview && (
           <Button
             size="sm"
             variant="ghost"
@@ -425,7 +408,7 @@ export function SyncEnginePanel({
           تحديث الحالة
         </Button>
       </div>
-      {preview && <Preview channelId={channelId} />}
+      {showPreview && preview && <Preview channelId={channelId} />}
       {open && (
         <div className="space-y-2">
           {history.isPending ? (
@@ -451,7 +434,7 @@ export function SyncEnginePanel({
                   </div>
                   <JobStatus job={job} />
                   {eventJob === job.id && (
-                    <Events key={job.id} jobId={job.id} channelId={channelId} />
+                    <SyncJobEvents key={job.id} jobId={job.id} channelId={channelId} />
                   )}
                 </div>
               ))}

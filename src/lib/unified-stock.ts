@@ -7,12 +7,13 @@
 import type { CatalogRow } from "@/components/app/catalog";
 import { bundleParts } from "@/components/app/bundle-view";
 
-export type SyncState = "IN_SYNC" | "OUT_OF_SYNC" | "READ_ONLY_PENDING" | "NO_STOCK" | "NO_OFFERS";
+export type SyncState = "IN_SYNC" | "OUT_OF_SYNC" | "READ_ONLY_PENDING" | "NO_STOCK" | "NO_OFFERS" | "UNKNOWN_REMOTE";
 export const SYNC_AR: Record<SyncState, [string, "success" | "warning" | "danger" | "neutral"]> = {
   IN_SYNC: ["متطابق مع bol", "success"],
   OUT_OF_SYNC: ["غير متطابق مع bol", "danger"],
   READ_ONLY_PENDING: ["غير متطابق — بانتظار تفعيل المزامنة", "warning"],
   NO_STOCK: ["المخزون الأساسي غير محدد", "warning"],
+  UNKNOWN_REMOTE: ["مخزون bol غير معروف", "warning"],
   NO_OFFERS: ["لا عروض مؤكَّدة", "neutral"],
 };
 
@@ -27,15 +28,15 @@ export function unified(row: CatalogRow, all: CatalogRow[]) {
   const offers = row.listings.map((l) => {
     const isPending = l.mapping_status !== "CONFIRMED";
     const fbb = l.fulfillment_method === "FBB";
-    const qtyOk = fbb || isPending || target == null ? null : Math.min(target, 999) === (l.bol_stock ?? 0);
+    const qtyOk = fbb || isPending || target == null || l.bol_stock == null ? null : Math.min(target, 999) === l.bol_stock;
     const refOk = isPending || !masterRef ? null : (l.reference?.trim() || "") === masterRef;
-    const status = isPending ? "بانتظار تأكيد الربط" : fbb ? "تشحنه bol — خارج مخزوننا" : target == null ? "المخزون الأساسي غير محدد" : qtyOk && refOk !== false ? "متطابق" : "غير متطابق";
+    const status = isPending ? "بانتظار تأكيد الربط" : fbb ? "تشحنه bol — خارج مخزوننا" : target == null ? "المخزون الأساسي غير محدد" : qtyOk === null ? "مخزون bol غير معروف" : qtyOk && refOk !== false ? "متطابق" : "غير متطابق";
     return { l, isPending, fbb, targetQty: fbb || isPending || target == null ? null : Math.min(target, 999), targetRef: isPending ? null : masterRef, qtyOk, refOk, status };
   });
   const active = offers.filter((o) => !o.isPending && !o.fbb);
   const qtyDrift = active.some((o) => o.qtyOk === false);
   const refDrift = active.some((o) => o.refOk === false) || (!masterRef && new Set(confirmed.map((l) => l.reference?.trim() || "")).size > 1);
-  const remoteQtys = [...new Set(offers.filter((o) => !o.fbb).map((o) => o.l.bol_stock ?? 0))]; // observations incl. pending
-  const state: SyncState = !active.length ? "NO_OFFERS" : target == null ? "NO_STOCK" : qtyDrift || refDrift ? (READ_ONLY ? "READ_ONLY_PENDING" : "OUT_OF_SYNC") : "IN_SYNC";
+  const remoteQtys = [...new Set(offers.filter((o) => !o.fbb).map((o) => o.l.bol_stock).filter((q): q is number => q != null))]; // observations incl. pending
+  const state: SyncState = !active.length ? "NO_OFFERS" : target == null ? "NO_STOCK" : qtyDrift || refDrift ? (READ_ONLY ? "READ_ONLY_PENDING" : "OUT_OF_SYNC") : active.some(o => o.qtyOk === null) ? "UNKNOWN_REMOTE" : "IN_SYNC";
   return { target, masterRef, refCandidates, confirmed, pending, offers, state, qtyDrift, refDrift, remoteMismatch: remoteQtys.length > 1 };
 }

@@ -312,7 +312,7 @@ export async function runAcceptanceTest() {
 // ---------- bol-first catalog ----------
 export async function listCatalogListings() {
   return check(await supabase.from("channel_listings")
-    .select("id, channel_id, product_id, external_offer_id, external_ean, bol_product_id, reference, title, bol_stock, bol_corrected_stock, fulfillment_method, mapping_status, active, for_sale, remote_modified_at, last_synced_at, unit_price, condition, enriched_at, attrs_synced_at, variant_label, variant_color, variant_pack, bol_colour, bol_pack, bol_contents")
+    .select("id, channel_id, product_id, external_offer_id, external_ean, bol_product_id, reference, title, bol_stock, bol_corrected_stock, fulfillment_method, mapping_status, active, for_sale, remote_modified_at, last_synced_at, unit_price, condition, bol_on_hold, bol_country_availabilities, bol_bundle_prices, bol_condition_details, bol_managed_by_retailer, bol_enrichment_error, enriched_at, attrs_synced_at, variant_label, variant_color, variant_pack, bol_colour, bol_pack, bol_contents")
     .eq("active", true).order("created_at")) ?? [];
 }
 export async function listProductLinks() {
@@ -393,4 +393,11 @@ export async function setProductFamily(productId: string, name: string | null) {
 }
 export async function setProductRelationship(productId: string, type: string | null, status: string) {
   check(await supabase.rpc("set_product_relationship" as never, { _product_id: productId, _type: type, _status: status } as never));
+}
+/** Independent warehouse records, scoped by channel and RLS, not summed into our stock. */
+export async function listFbbInventory(channelId: string, page: number) {
+  const offset = page * 50;
+  const res = await supabase.from("bol_fbb_inventory").select("bsku,ean,title,regular_stock,graded_stock,observed_at", { count: "exact" })
+    .eq("channel_id", channelId).order("bsku").range(offset, offset + 49);
+  return { rows: check(res) ?? [], count: res.count ?? 0 };
 }

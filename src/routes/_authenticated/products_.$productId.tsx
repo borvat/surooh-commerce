@@ -54,7 +54,7 @@ function ProductDetails() {
   const variants = row && f ? cat.catalog.filter((r) => r.id !== row.id && !r.isBundle && ((row.familyKey && r.familyKey === row.familyKey) || (features(r).family === f.family && f.family.split(" ").length >= 2 && (colorOf(r) !== f.color || features(r).size !== f.size) && packOf(r) === f.pack))) : [];
   const alerts: string[] = [];
   if (row) {
-    if (row.listings.some((l) => l.for_sale !== false && (l.bol_stock ?? 0) === 0)) alerts.push("عرض معروض بكمية صفر على bol");
+    if (row.listings.some((l) => l.for_sale !== false && l.bol_stock === 0)) alerts.push("عرض معروض بكمية صفر على bol");
     if (row.listings.some((l) => l.for_sale === false)) alerts.push("يوجد عرض معلّق على bol");
     if (row.needsReview) alerts.push("ربط أحد العروض بحاجة مراجعة");
     if (bp && !bp.parts.length) alerts.push("لم تُحدَّد مكوّنات البندل");

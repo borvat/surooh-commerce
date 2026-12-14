@@ -59,7 +59,7 @@ export function fulfilLabel(m: string | null | undefined) {
 /** One bol offer (per account), READ ONLY — bol.com writes are disabled. */
 export function OfferStrip({ l, account }: { l: Listing; account: string; canEdit?: boolean }) {
   const fbb = l.fulfillment_method === "FBB";
-  const forSale = l.for_sale !== false;
+  const forSale = l.for_sale;
   return (
     <div className="grid grid-cols-2 items-start gap-x-5 gap-y-3 rounded-lg border bg-muted/25 p-3 md:grid-cols-5">
       <Field label="الحساب" locked>
@@ -69,7 +69,7 @@ export function OfferStrip({ l, account }: { l: Listing; account: string; canEdi
         </div>
       </Field>
       <Field label="حالة العرض" locked>
-        <span className={forSale ? "font-medium text-success" : "font-medium text-warning-foreground"}>{forSale ? "معروض للبيع" : "معلّق"}</span>
+        <span className={forSale === true ? "font-medium text-success" : "font-medium text-warning-foreground"}>{l.bol_on_hold === true ? "موقوف من البائع" : forSale === true ? "معروض للبيع" : forSale === false ? "غير متاح للبيع" : "غير معروف"}</span>
       </Field>
       <Field label="المرجع على bol" locked>
         {l.reference ? <span className="font-mono text-xs" dir="ltr">{l.reference}</span> : <span className="text-muted-foreground">—</span>}
@@ -79,6 +79,7 @@ export function OfferStrip({ l, account }: { l: Listing; account: string; canEdi
       </Field>
       <Field label="الكمية على bol" locked>
         <span className="num text-lg font-semibold">{l.bol_stock ?? "—"}</span>
+        <div className="text-[11px] text-muted-foreground">المصحح: {l.bol_corrected_stock ?? "غير معروف"}</div>
       </Field>
       <div className="col-span-full flex flex-wrap items-center justify-between gap-2">
         <ReadOnlyNote />
@@ -91,6 +92,10 @@ export function OfferStrip({ l, account }: { l: Listing; account: string; canEdi
           <span>{l.fulfillment_method}</span>
           {l.condition && <span>{l.condition}</span>}
           <span>{l.mapping_status}</span>
+          {Array.isArray(l.bol_country_availabilities) && l.bol_country_availabilities.map((m,i) =>
+            m && typeof m === "object" && !Array.isArray(m) ? <span key={i}>{String(m["countryCode"])}: {m["forSale"] === true ? "✓" : "—"}</span> : null)}
+          {Array.isArray(l.bol_bundle_prices) && l.bol_bundle_prices.map((p,i) =>
+            p && typeof p === "object" && !Array.isArray(p) ? <span key={i}>{String(p["quantity"])}×: €{String(p["unitPrice"])}</span> : null)}
         </div>
       </details>
     </div>
@@ -104,10 +109,10 @@ export function ProductMasterPanel({ row, canEdit }: { row: CatalogRow; canEdit:
   const [busy, setBusy] = useState(false);
   const fbr = row.listings.filter((l) => l.fulfillment_method !== "FBB");
   const ours = row.comp ? row.comp.available_qty ?? 0 : null;
-  const bolQtys = [...new Set(fbr.map((l) => l.bol_stock ?? 0))];
+  const bolQtys = [...new Set(fbr.map((l) => l.bol_stock ?? "—"))];
   const refs = [...new Set(row.listings.map((l) => l.reference).filter(Boolean))];
   const prices = row.listings.map((l) => l.unit_price).filter((x): x is number => typeof x === "number" && x > 0);
-  const avg = prices.length ? prices.reduce((a, b) => a + b, 0) / prices.length : null;
+  const range = prices.length ? [Math.min(...prices), Math.max(...prices)] as const : null;
 
   async function saveName() {
     setBusy(true);
@@ -140,8 +145,8 @@ export function ProductMasterPanel({ row, canEdit }: { row: CatalogRow; canEdit:
         <Field label="المتاح عندنا / على bol" locked>
           <div className="num text-lg font-semibold">{ours ?? "—"} <span className="text-sm text-muted-foreground">/ {bolQtys.join(" / ") || "—"}</span></div>
         </Field>
-        <Field label="السعر (متوسط العروض)" locked>
-          <div className="num text-lg font-semibold" dir="ltr">{avg === null ? "—" : `€ ${avg.toFixed(2)}`}</div>
+        <Field label="أسعار العروض (النطاق)" locked>
+          <div className="num text-lg font-semibold" dir="ltr">{range === null ? "—" : range[0] === range[1] ? `€ ${range[0].toFixed(2)}` : `€ ${range[0].toFixed(2)} – ${range[1].toFixed(2)}`}</div>
         </Field>
       </div>
     </div>

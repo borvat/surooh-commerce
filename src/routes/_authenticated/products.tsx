@@ -70,7 +70,7 @@ function CatalogPage() {
   const q = search.trim().toLowerCase();
   // unified available of the canonical product — never a sum of bol offer quantities
   const bolQty = (r: CatalogRow) => unified(r, cat.rows).target ?? 0;
-  const outOnBol = (r: CatalogRow) => r.listings.some((l) => l.for_sale !== false && (l.bol_stock ?? 0) === 0);
+  const outOnBol = (r: CatalogRow) => r.listings.some((l) => l.for_sale !== false && l.bol_stock === 0);
   const ourAvail = (r: CatalogRow) => (r.isBundle ? (r.contents.length ? r.available_qty ?? 0 : null) : r.comp ? r.comp.available_qty ?? 0 : null);
   const counts = {
     out: cat.catalog.filter(outOnBol).length,

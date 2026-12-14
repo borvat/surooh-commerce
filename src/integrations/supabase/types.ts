@@ -114,8 +114,51 @@ export type Database = {
           },
         ]
       }
+      bol_fbb_inventory: {
+        Row: {
+          channel_id: string
+          organization_id: string
+          bsku: string
+          ean: string
+          regular_stock: number
+          graded_stock: number
+          title: string | null
+          observed_at: string
+        }
+        Insert: {
+          channel_id: string
+          organization_id: string
+          bsku: string
+          ean: string
+          regular_stock: number
+          graded_stock: number
+          title?: string | null
+          observed_at?: string
+        }
+        Update: {
+          channel_id?: string
+          organization_id?: string
+          bsku?: string
+          ean?: string
+          regular_stock?: number
+          graded_stock?: number
+          title?: string | null
+          observed_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "bol_fbb_inventory_channel_id_organization_id_fkey"
+            columns: ["channel_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "sales_channels"
+            referencedColumns: ["id", "organization_id"]
+          },
+        ]
+      }
       channel_credentials: {
         Row: {
+          bound_retailer_id: string | null
+          credential_version: string
           channel_id: string
           client_id: string
           client_id_last4: string
@@ -128,6 +171,8 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          bound_retailer_id?: string | null
+          credential_version?: string
           channel_id: string
           client_id: string
           client_id_last4: string
@@ -140,6 +185,8 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          bound_retailer_id?: string | null
+          credential_version?: string
           channel_id?: string
           client_id?: string
           client_id_last4?: string
@@ -170,6 +217,12 @@ export type Database = {
       }
       channel_listings: {
         Row: {
+          bol_on_hold: boolean | null
+          bol_country_availabilities: Json | null
+          bol_bundle_prices: Json | null
+          bol_condition_details: Json | null
+          bol_managed_by_retailer: boolean | null
+          bol_enrichment_error: string | null
           active: boolean
           attrs_synced_at: string | null
           bol_colour: string | null
@@ -210,6 +263,12 @@ export type Database = {
           variant_pack: number | null
         }
         Insert: {
+          bol_on_hold?: boolean | null
+          bol_country_availabilities?: Json | null
+          bol_bundle_prices?: Json | null
+          bol_condition_details?: Json | null
+          bol_managed_by_retailer?: boolean | null
+          bol_enrichment_error?: string | null
           active?: boolean
           attrs_synced_at?: string | null
           bol_colour?: string | null
@@ -250,6 +309,12 @@ export type Database = {
           variant_pack?: number | null
         }
         Update: {
+          bol_on_hold?: boolean | null
+          bol_country_availabilities?: Json | null
+          bol_bundle_prices?: Json | null
+          bol_condition_details?: Json | null
+          bol_managed_by_retailer?: boolean | null
+          bol_enrichment_error?: string | null
           active?: boolean
           attrs_synced_at?: string | null
           bol_colour?: string | null
@@ -1022,6 +1087,11 @@ export type Database = {
       }
       sales_channels: {
         Row: {
+          bol_import_run_id: string | null
+          bol_import_started_at: string | null
+          bol_import_state: string
+          bol_fbb_synced_at: string | null
+          bol_fbb_state: string
           account_label: string | null
           active: boolean
           code: string
@@ -1049,6 +1119,11 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          bol_import_run_id?: string | null
+          bol_import_started_at?: string | null
+          bol_import_state?: string
+          bol_fbb_synced_at?: string | null
+          bol_fbb_state?: string
           account_label?: string | null
           active?: boolean
           code: string
@@ -1076,6 +1151,11 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          bol_import_run_id?: string | null
+          bol_import_started_at?: string | null
+          bol_import_state?: string
+          bol_fbb_synced_at?: string | null
+          bol_fbb_state?: string
           account_label?: string | null
           active?: boolean
           code?: string

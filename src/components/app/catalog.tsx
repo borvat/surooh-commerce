@@ -9,9 +9,9 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import {
   allBomLines, allComponents, listProductAttributes, listFamilies, allProducts, channelCredentialStatus, errMsg, listCatalogListings, listChannels, listProductLinks,
-  setBundleContents, setChannelCompany,
+  setBundleContents, setChannelCompany, listFbbInventory,
 } from "@/lib/inventory";
-import { saveBolCredentials, startBolImport, importDemoOffers, syncBolShop, enrichBolCatalog, syncBolAttributes, type ImportSummary } from "@/lib/bol.functions";
+import { saveBolCredentials, startBolImport, importDemoOffers, enrichBolCatalog, type ImportSummary } from "@/lib/bol.functions";
 import { usePermissions } from "@/lib/auth";
 import { fmtDate } from "@/components/app/ui-bits";
 import { Card, Tag } from "@/components/app/page";
@@ -148,6 +148,32 @@ export function BundleEditor({ product, onClose }: { product: CatalogRow | null;
 }
 
 // ---------- bol accounts ----------
+function FbbInventoryPanel({ channelId, stale }: { channelId: string; stale: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [page, setPage] = useState(0);
+  const q = useQuery({ queryKey: ["fbb-inventory", channelId, page], queryFn: () => listFbbInventory(channelId, page), enabled: open });
+  return <div className="rounded-lg border p-3">
+    <button type="button" className="text-sm font-medium underline" aria-expanded={open} onClick={() => setOpen(!open)}>مخزون FBB في مستودعات bol</button>
+    {open && <div className="mt-2 space-y-2">
+      <p className="text-xs text-muted-foreground">مخزون خارجي للقراءة فقط، لا يُضاف إلى مخزوننا الداخلي.</p>
+      {stale && <p className="text-xs text-warning-foreground">البيانات السابقة غير حديثة.</p>}
+      {q.isPending ? <p className="text-sm">جارٍ التحميل…</p> : q.isError ? <p className="text-sm text-destructive">{errMsg(q.error)}</p> :
+        <>
+          {!q.data.rows.length ? <p className="text-sm">لا توجد سجلات في هذه الصفحة.</p> :
+            <div className="overflow-x-auto"><table className="w-full text-xs">
+              <thead><tr className="border-b text-muted-foreground"><th className="p-1 text-start">EAN / BSKU</th><th>عادي</th><th>متدرّج</th></tr></thead>
+              <tbody>{q.data.rows.map(r => <tr key={r.bsku} className="border-b"><td className="p-1"><div>{r.title || r.ean}</div><div dir="ltr" className="text-muted-foreground font-mono">{r.ean} / {r.bsku}</div></td><td className="text-center num">{r.regular_stock}</td><td className="text-center num">{r.graded_stock}</td></tr>)}</tbody>
+            </table></div>}
+          <div className="flex items-center justify-between">
+            <Button size="sm" variant="outline" disabled={page === 0} onClick={() => setPage(p => p - 1)}>السابق</Button>
+            <span className="text-xs">{q.data.count} سجل · صفحة {page + 1}</span>
+            <Button size="sm" variant="outline" disabled={(page + 1) * 50 >= q.data.count} onClick={() => setPage(p => p + 1)}>التالي</Button>
+          </div>
+        </>}
+    </div>}
+  </div>;
+}
+
 export function AccountCards({ compact = false }: { compact?: boolean }) {
   const perm = usePermissions();
   const qc = useQueryClient();
@@ -160,70 +186,69 @@ export function AccountCards({ compact = false }: { compact?: boolean }) {
   const [progress, setProgress] = useState<Record<string, string>>({});
   const start = useServerFn(startBolImport);
   const demo = useServerFn(importDemoOffers);
-  const shop = useServerFn(syncBolShop);
   const enrich = useServerFn(enrichBolCatalog);
-  const attrs = useServerFn(syncBolAttributes);
 
   const note = (id: string, text: string) => setProgress((p) => ({ ...p, [id]: text }));
 
-  // اسم المنتج الحقيقي + الصورة + السعر من bol، على دفعات
+  // Cursor batches visit every listing at most once per pass, including failed rows.
   async function details(channelId: string, force: boolean) {
-    let done = 0;
+    let processed = 0, failed = 0, stale = 0;
+    let after: string | null = null;
     for (let i = 0; i < 200; i++) {
-      const r = await enrich({ data: { channelId, limit: 30, force } });
-      done += r.processed;
-      note(channelId, `جارٍ تحديث الأسماء والصور والأسعار… ${done} منتج`);
+      const r = await enrich({ data: { channelId, limit: 30, force, after } });
+      processed += r.processed;
+      failed += r.failed;
+      stale += r.stale;
+      note(channelId, `جارٍ استكمال الكتالوج… ${processed} مكتمل · ${failed + stale} يحتاج إعادة محاولة`);
       qc.invalidateQueries({ queryKey: ["catalog-listings"] });
       qc.invalidateQueries({ queryKey: ["product-links"] });
       qc.invalidateQueries({ queryKey: ["products-all"] });
-      if (r.done || r.processed === 0) break;
+      if (r.done) return { processed, failed, stale };
+      if (!r.next || r.next === after) throw new Error("تعذر التقدم في مزامنة الكتالوج");
+      after = r.next;
     }
-    // اللون وعدد القطع في العبوة من كتالوج bol
-    for (let i = 0; i < 100; i++) {
-      const r = await attrs({ data: { channelId, limit: 40 } });
-      note(channelId, `جارٍ سحب اللون وعدد القطع… باقي ${r.remaining}`);
-      if (r.done) break;
-    }
-    qc.invalidateQueries({ queryKey: ["catalog-listings"] });
-    note(channelId, "");
-    return done;
+    throw new Error("اكتمل جزء من الكتالوج فقط؛ أعد المحاولة لاستكماله");
   }
 
-  async function refreshDetails(channelId: string, force: boolean) {
+  async function pull(channelId: string, useDemo: boolean, force = false) {
     setBusy(channelId);
-    try {
-      await shop({ data: { channelId } });
-      const done = await details(channelId, force);
-      toast.success(`تم تحديث بيانات ${done} منتج من bol.com`);
-      qc.invalidateQueries();
-    } catch (e) {
-      toast.error(errMsg(e));
-      note(channelId, "");
-    } finally { setBusy(null); }
-  }
-
-  async function pull(channelId: string, useDemo: boolean) {
-    setBusy(channelId);
+    setSummary(s => { const next = { ...s }; delete next[channelId]; return next; });
     try {
       let res: ImportSummary;
       if (useDemo) res = await demo({ data: { channelId } });
       else {
-        note(channelId, "جارٍ تحميل صفحات عروض bol.com…");
-        res = (await start({ data: { channelId } })).result;
+        note(channelId, "جارٍ التحقق من الحساب وسحب عروض ومخزون bol…");
+        let out = await start({ data: { channelId, confirmEmpty: false } });
+        if (out.state === "empty_requires_confirmation") {
+          if (!window.confirm("أعاد حساب bol قائمة عروض فارغة. هل تؤكد إعادة التحقق وتعطيل العروض المحلية القديمة إذا بقيت القائمة فارغة؟")) {
+            toast.info("لم تتغير العروض المحلية");
+            return;
+          }
+          out = await start({ data: { channelId, confirmEmpty: true } });
+        }
+        if (out.state !== "done") throw new Error("لم يُعتمد الاستيراد");
+        res = out.result;
       }
-      setSummary((s) => ({ ...s, [channelId]: res }));
-      toast.success(`تم سحب ${res.imported} منتج من حساب bol · ${res.needs_review} بحاجة ربط/مراجعة · ${res.bundles} محدد كبندل`, { duration: 8000 });
+      setSummary(s => ({ ...s, [channelId]: res }));
+      toast.success(`تم سحب ${res.imported} عرض · تعطيل ${res.deactivated ?? 0} عرض قديم`);
       qc.invalidateQueries();
       if (!useDemo) {
-        await shop({ data: { channelId } });
-        await details(channelId, false);
+        const stats = await details(channelId, force);
+        if (stats.failed + stats.stale > 0) toast.warning(`الأسعار والعروض محدّثة؛ ${stats.failed + stats.stale} عرض يحتاج إعادة إثراء`);
+        else toast.success(`تم استكمال بيانات ${stats.processed} عرض`);
         qc.invalidateQueries();
       }
     } catch (e) {
       toast.error(errMsg(e));
-      note(channelId, "");
       qc.invalidateQueries();
-    } finally { setBusy(null); }
+    } finally {
+      note(channelId, "");
+      setBusy(null);
+    }
+  }
+
+  function refreshDetails(channelId: string, force: boolean) {
+    return pull(channelId, false, force);
   }
 
   return (
@@ -259,30 +284,34 @@ export function AccountCards({ compact = false }: { compact?: boolean }) {
                   {info.retailerRating && Object.entries(info.retailerRating).filter(([k, v]) => k !== "rating" && typeof v === "number").map(([k, v]) => [<dt key={`${k}-t`} className="text-xs text-muted-foreground" dir="ltr">{k}</dt>, <dd key={k} className="num text-xs">{String(v)}</dd>])}
                   {info.topRetailer != null && <><dt className="text-muted-foreground">Top Retailer</dt><dd>{info.topRetailer ? "نعم" : "لا"}</dd></>}
                   <dt className="text-muted-foreground">آخر سحب للمنتجات</dt><dd>{c.last_product_sync_at ? fmtDate(c.last_product_sync_at) : "لم يتم بعد"}</dd>
+                  {c.bol_import_state === "failed" && <><dt className="text-muted-foreground">آخر استيراد</dt><dd className="text-destructive">فشل — حُفظت البيانات السابقة</dd></>}
+                  <dt className="text-muted-foreground">مخزون مستودعات bol (FBB)</dt><dd>{c.bol_fbb_state === "synced" && c.bol_fbb_synced_at ? fmtDate(c.bol_fbb_synced_at) : c.bol_fbb_state === "unavailable" ? "غير متاح لهذا الحساب — البيانات السابقة غير حديثة" : "لم تتم مزامنته"}</dd>
                   <dt className="text-muted-foreground">آخر سحب للطلبات</dt><dd>{c.last_order_sync_at ? fmtDate(c.last_order_sync_at) : "لم يتم بعد"}</dd>
                 </dl>
               )}
               {!compact && <CompanyDetails company={company} />}
-              {c.status === "error" && c.last_sync_message && <p className="rounded bg-destructive/10 p-2 text-xs text-destructive" dir="ltr">{c.last_sync_message}</p>}
+              {!compact && (c.bol_fbb_state === "synced" || c.bol_fbb_synced_at) && <FbbInventoryPanel channelId={c.id} stale={c.bol_fbb_state !== "synced" || c.bol_import_state === "failed"} />}
+              {(c.status === "error" || c.bol_import_state === "failed") && c.last_sync_message && <p className="rounded bg-destructive/10 p-2 text-xs text-destructive" dir="ltr">{c.last_sync_message}</p>}
               {progress[c.id] && <p className="rounded bg-accent/60 p-2 text-xs">{progress[c.id]}</p>}
               {s && (
                 <div className="rounded-lg bg-success/10 p-3 text-sm">
-                  <div className="flex items-center gap-2 font-medium"><CheckCircle2 className="h-4 w-4 text-success" /> تم سحب {s.imported} منتج من حساب bol</div>
+                  <div className="flex items-center gap-2 font-medium"><CheckCircle2 className="h-4 w-4 text-success" /> تم سحب {s.imported} عرض من حساب bol</div>
                   <div>{s.needs_review} منتج بحاجة ربط/مراجعة</div>
                   <div>{s.bundles} منتج محدد كبندل</div>
+                  {s.fbb_items !== undefined && <div>{s.fbb_items} سجل مخزون FBB مستقل</div>}
                 </div>
               )}
               {perm.isAdmin && (
                 <div className="flex flex-wrap gap-2">
                   <Button size="lg" variant={connected ? "outline" : "default"} onClick={() => setConnect({ id: c.id, label: `bol.com الحساب ${i + 1}` })}>{connected ? "تغيير بيانات الربط" : "ربط الحساب"}</Button>
-                  <Button size="lg" variant={connected ? "default" : "outline"} disabled={!connected || busy === c.id} onClick={() => pull(c.id, false)}>{busy === c.id ? "جارٍ العمل…" : "سحب المنتجات الآن"}</Button>
-                  {connected && count > 0 && <Button size="lg" variant="outline" disabled={busy === c.id} onClick={() => refreshDetails(c.id, true)}>تحديث الأسماء والصور والأسعار</Button>}
+                  <Button size="lg" variant={connected ? "default" : "outline"} disabled={!connected || busy !== null} onClick={() => pull(c.id, false)}>{busy === c.id ? "جارٍ العمل…" : "سحب المنتجات الآن"}</Button>
+                  {connected && count > 0 && <Button size="lg" variant="outline" disabled={busy !== null} onClick={() => refreshDetails(c.id, true)}>تحديث الأسماء والصور والأسعار</Button>}
                   <Button size="lg" variant="outline" onClick={() => setCompanyFor({ id: c.id, label, company })}>بيانات الشركة</Button>
                   {count > 0 && <Button size="lg" variant="ghost" asChild><Link to="/products">عرض المنتجات</Link></Button>}
                 </div>
               )}
-              {perm.isAdmin && !connected && (
-                <button className="text-start text-xs text-muted-foreground underline" disabled={busy === c.id} onClick={() => pull(c.id, true)}>
+              {perm.isAdmin && !connected && !cred && !c.retailer_id && (
+                <button className="text-start text-xs text-muted-foreground underline" disabled={busy !== null} onClick={() => pull(c.id, true)}>
                   ليس لديك بيانات الربط الآن؟ جرّب ببيانات تجريبية
                 </button>
               )}

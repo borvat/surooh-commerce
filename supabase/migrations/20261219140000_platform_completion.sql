@@ -57,7 +57,7 @@ create table public.service_tickets (
   sla_hours integer not null default 24,
   created_at timestamptz not null default now()
 );
-create table public.audit_log (
+create table public.org_audit_log (
   id bigint generated always as identity primary key,
   organization_id uuid not null references public.organizations(id) on delete cascade,
   actor text not null,
@@ -94,7 +94,7 @@ alter table public.supplier_scorecards enable row level security;
 alter table public.vat_invoices enable row level security;
 alter table public.pick_waves enable row level security;
 alter table public.service_tickets enable row level security;
-alter table public.audit_log enable row level security;
+alter table public.org_audit_log enable row level security;
 alter table public.webhook_outbox enable row level security;
 alter table public.integrations_registry enable row level security;
 
@@ -103,13 +103,13 @@ create policy supplier_scorecards_read on public.supplier_scorecards for select 
 create policy vat_invoices_read on public.vat_invoices for select to authenticated using (public.is_org_member(organization_id));
 create policy pick_waves_read on public.pick_waves for select to authenticated using (public.is_org_member(organization_id));
 create policy service_tickets_read on public.service_tickets for select to authenticated using (public.is_org_member(organization_id));
-create policy audit_log_read on public.audit_log for select to authenticated using (public.is_org_member(organization_id));
+create policy org_audit_log_read on public.org_audit_log for select to authenticated using (public.is_org_member(organization_id));
 create policy webhook_outbox_read on public.webhook_outbox for select to authenticated using (public.is_org_member(organization_id));
 create policy integrations_registry_read on public.integrations_registry for select to authenticated using (true);
 
 grant select on public.stock_transfers, public.supplier_scorecards, public.vat_invoices,
-  public.pick_waves, public.service_tickets, public.audit_log, public.webhook_outbox,
+  public.pick_waves, public.service_tickets, public.org_audit_log, public.webhook_outbox,
   public.integrations_registry to authenticated;
 grant all on public.stock_transfers, public.supplier_scorecards, public.vat_invoices,
-  public.pick_waves, public.service_tickets, public.audit_log, public.webhook_outbox,
+  public.pick_waves, public.service_tickets, public.org_audit_log, public.webhook_outbox,
   public.integrations_registry to service_role;

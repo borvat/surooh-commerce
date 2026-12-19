@@ -23,6 +23,7 @@ const NAV = [
   { to: "/orders", label: "الطلبات", Icon: ShoppingCart },
   { to: "/channels", label: "حسابات bol", Icon: Store },
   { to: "/warehouse", label: "Magazijn", Icon: Warehouse },
+  { to: "/mother-stock", label: "Moedervoorraad", Icon: Boxes },
   { to: "/movements", label: "السجل", Icon: History },
   { to: "/settings", label: "الإعدادات", Icon: Settings },
 ] as const;

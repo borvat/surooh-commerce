@@ -23,6 +23,8 @@ import { Route as AuthenticatedMappingsRouteImport } from './routes/_authenticat
 import { Route as AuthenticatedMotherStockRouteImport } from './routes/_authenticated/mother-stock'
 import { Route as AuthenticatedMovementsRouteImport } from './routes/_authenticated/movements'
 import { Route as AuthenticatedOrdersRouteImport } from './routes/_authenticated/orders'
+import { Route as AuthenticatedPhase2RouteImport } from './routes/_authenticated/phase2'
+import { Route as AuthenticatedPlatformRouteImport } from './routes/_authenticated/platform'
 import { Route as AuthenticatedProductsRouteImport } from './routes/_authenticated/products'
 import { Route as AuthenticatedReviewRouteImport } from './routes/_authenticated/review'
 import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticated/settings'
@@ -101,6 +103,16 @@ const AuthenticatedOrdersRoute = AuthenticatedOrdersRouteImport.update({
   path: '/orders',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedPhase2Route = AuthenticatedPhase2RouteImport.update({
+  id: '/phase2',
+  path: '/phase2',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedPlatformRoute = AuthenticatedPlatformRouteImport.update({
+  id: '/platform',
+  path: '/platform',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedProductsRoute = AuthenticatedProductsRouteImport.update({
   id: '/products',
   path: '/products',
@@ -147,6 +159,8 @@ export interface FileRoutesByFullPath {
   '/mother-stock': typeof AuthenticatedMotherStockRoute
   '/movements': typeof AuthenticatedMovementsRoute
   '/orders': typeof AuthenticatedOrdersRoute
+  '/phase2': typeof AuthenticatedPhase2Route
+  '/platform': typeof AuthenticatedPlatformRoute
   '/products': typeof AuthenticatedProductsRoute
   '/review': typeof AuthenticatedReviewRoute
   '/settings': typeof AuthenticatedSettingsRoute
@@ -168,6 +182,8 @@ export interface FileRoutesByTo {
   '/mother-stock': typeof AuthenticatedMotherStockRoute
   '/movements': typeof AuthenticatedMovementsRoute
   '/orders': typeof AuthenticatedOrdersRoute
+  '/phase2': typeof AuthenticatedPhase2Route
+  '/platform': typeof AuthenticatedPlatformRoute
   '/products': typeof AuthenticatedProductsRoute
   '/review': typeof AuthenticatedReviewRoute
   '/settings': typeof AuthenticatedSettingsRoute
@@ -191,6 +207,8 @@ export interface FileRoutesById {
   '/_authenticated/mother-stock': typeof AuthenticatedMotherStockRoute
   '/_authenticated/movements': typeof AuthenticatedMovementsRoute
   '/_authenticated/orders': typeof AuthenticatedOrdersRoute
+  '/_authenticated/phase2': typeof AuthenticatedPhase2Route
+  '/_authenticated/platform': typeof AuthenticatedPlatformRoute
   '/_authenticated/products': typeof AuthenticatedProductsRoute
   '/_authenticated/review': typeof AuthenticatedReviewRoute
   '/_authenticated/settings': typeof AuthenticatedSettingsRoute
@@ -214,6 +232,8 @@ export interface FileRouteTypes {
     | '/mother-stock'
     | '/movements'
     | '/orders'
+    | '/phase2'
+    | '/platform'
     | '/products'
     | '/review'
     | '/settings'
@@ -235,6 +255,8 @@ export interface FileRouteTypes {
     | '/mother-stock'
     | '/movements'
     | '/orders'
+    | '/phase2'
+    | '/platform'
     | '/products'
     | '/review'
     | '/settings'
@@ -257,6 +279,8 @@ export interface FileRouteTypes {
     | '/_authenticated/mother-stock'
     | '/_authenticated/movements'
     | '/_authenticated/orders'
+    | '/_authenticated/phase2'
+    | '/_authenticated/platform'
     | '/_authenticated/products'
     | '/_authenticated/review'
     | '/_authenticated/settings'
@@ -372,6 +396,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedOrdersRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/phase2': {
+      id: '/_authenticated/phase2'
+      path: '/phase2'
+      fullPath: '/phase2'
+      preLoaderRoute: typeof AuthenticatedPhase2RouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/platform': {
+      id: '/_authenticated/platform'
+      path: '/platform'
+      fullPath: '/platform'
+      preLoaderRoute: typeof AuthenticatedPlatformRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/products': {
       id: '/_authenticated/products'
       path: '/products'
@@ -428,6 +466,8 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedMotherStockRoute: typeof AuthenticatedMotherStockRoute
   AuthenticatedMovementsRoute: typeof AuthenticatedMovementsRoute
   AuthenticatedOrdersRoute: typeof AuthenticatedOrdersRoute
+  AuthenticatedPhase2Route: typeof AuthenticatedPhase2Route
+  AuthenticatedPlatformRoute: typeof AuthenticatedPlatformRoute
   AuthenticatedProductsRoute: typeof AuthenticatedProductsRoute
   AuthenticatedReviewRoute: typeof AuthenticatedReviewRoute
   AuthenticatedSettingsRoute: typeof AuthenticatedSettingsRoute
@@ -447,6 +487,8 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedMotherStockRoute: AuthenticatedMotherStockRoute,
   AuthenticatedMovementsRoute: AuthenticatedMovementsRoute,
   AuthenticatedOrdersRoute: AuthenticatedOrdersRoute,
+  AuthenticatedPhase2Route: AuthenticatedPhase2Route,
+  AuthenticatedPlatformRoute: AuthenticatedPlatformRoute,
   AuthenticatedProductsRoute: AuthenticatedProductsRoute,
   AuthenticatedReviewRoute: AuthenticatedReviewRoute,
   AuthenticatedSettingsRoute: AuthenticatedSettingsRoute,

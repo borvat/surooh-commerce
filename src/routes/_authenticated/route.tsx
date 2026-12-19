@@ -12,6 +12,7 @@ import {
   Layers,
   ScanSearch,
   Warehouse,
+  RefreshCcw,
 } from "lucide-react";
 
 const NAV = [
@@ -24,6 +25,8 @@ const NAV = [
   { to: "/channels", label: "حسابات bol", Icon: Store },
   { to: "/warehouse", label: "Magazijn", Icon: Warehouse },
   { to: "/mother-stock", label: "Moedervoorraad", Icon: Boxes },
+  { to: "/phase2", label: "Fase 2 bol", Icon: RefreshCcw },
+  { to: "/platform", label: "Platform", Icon: Layers },
   { to: "/movements", label: "السجل", Icon: History },
   { to: "/settings", label: "الإعدادات", Icon: Settings },
 ] as const;

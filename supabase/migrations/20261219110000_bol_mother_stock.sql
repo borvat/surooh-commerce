@@ -65,6 +65,7 @@ create table public.mother_reservations (
 create table public.mother_stock_ledger (
   id bigint generated always as identity primary key,
   organization_id uuid not null references public.organizations(id) on delete cascade,
+  mother_id uuid references public.mother_products(id) on delete restrict,
   lines jsonb not null default '[]'::jsonb,
   child_offer_id uuid references public.mother_child_offers(id) on delete restrict,
   ean text,

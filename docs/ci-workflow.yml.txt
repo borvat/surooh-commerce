@@ -1,0 +1,14 @@
+# Paste as .github/workflows/ci.yml (connector cannot write workflows)
+name: CI
+on: [push, pull_request]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile || bun install
+      - run: bun run typecheck
+      - run: bun run lint
+      - run: bun test tests
+      - run: bun run build

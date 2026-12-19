@@ -13,6 +13,7 @@ import {
   ScanSearch,
   Warehouse,
   RefreshCcw,
+  Truck,
 } from "lucide-react";
 
 const NAV = [
@@ -27,6 +28,7 @@ const NAV = [
   { to: "/mother-stock", label: "Moedervoorraad", Icon: Boxes },
   { to: "/phase2", label: "Fase 2 bol", Icon: RefreshCcw },
   { to: "/platform", label: "Platform", Icon: Layers },
+  { to: "/bol-labels", label: "Bol-labels / VVB", Icon: Truck },
   { to: "/movements", label: "السجل", Icon: History },
   { to: "/settings", label: "الإعدادات", Icon: Settings },
 ] as const;

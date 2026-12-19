@@ -65,6 +65,7 @@ create table public.mother_reservations (
 create table public.mother_stock_ledger (
   id bigint generated always as identity primary key,
   organization_id uuid not null references public.organizations(id) on delete cascade,
+  mother_id uuid references public.mother_products(id) on delete restrict,
   lines jsonb not null default '[]'::jsonb,
   child_offer_id uuid references public.mother_child_offers(id) on delete restrict,
   ean text,
@@ -103,7 +104,7 @@ do $$
 declare t text;
 begin
   foreach t in array array['mother_products','mother_child_offers','mother_reservations',
-                           'mother_stock_ledger','mother_stock_push_outbox','mother_recipe_lines'] loop
+                           'mother_stock_ledger','mother_stock_push_outbox'] loop
     execute format('create policy %I on public.%I for select to authenticated using (public.is_org_member(organization_id))', t || '_read', t);
     execute format('grant select on public.%I to authenticated', t);
     execute format('grant all on public.%I to service_role', t);
@@ -116,6 +117,12 @@ create policy mother_products_write on public.mother_products for all to authent
 create policy mother_child_write on public.mother_child_offers for all to authenticated
   using (public.can_operate(organization_id)) with check (public.can_operate(organization_id));
 grant insert, update on public.mother_products, public.mother_child_offers to authenticated;
+-- mother_recipe_lines has no organization_id: scope via its child offer.
+create policy mother_recipe_lines_read on public.mother_recipe_lines for select to authenticated
+  using (exists (select 1 from public.mother_child_offers co
+                  where co.id = child_offer_id and public.is_org_member(co.organization_id)));
+grant select on public.mother_recipe_lines to authenticated;
+grant all on public.mother_recipe_lines to service_role;
 create policy mother_recipe_write on public.mother_recipe_lines for all to authenticated
   using (exists (select 1 from public.mother_child_offers co
                   where co.id = child_offer_id and public.can_operate(co.organization_id)))

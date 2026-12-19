@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
+import { Route as AuthenticatedBolLabelsRouteImport } from './routes/_authenticated/bol-labels'
 import { Route as AuthenticatedBundlesRouteImport } from './routes/_authenticated/bundles'
 import { Route as AuthenticatedChannelsRouteImport } from './routes/_authenticated/channels'
 import { Route as AuthenticatedComponentsRouteImport } from './routes/_authenticated/components'
@@ -50,6 +51,11 @@ const ResetPasswordRoute = ResetPasswordRouteImport.update({
   id: '/reset-password',
   path: '/reset-password',
   getParentRoute: () => rootRouteImport,
+} as any)
+const AuthenticatedBolLabelsRoute = AuthenticatedBolLabelsRouteImport.update({
+  id: '/bol-labels',
+  path: '/bol-labels',
+  getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedBundlesRoute = AuthenticatedBundlesRouteImport.update({
   id: '/bundles',
@@ -149,6 +155,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/bol-labels': typeof AuthenticatedBolLabelsRoute
   '/bundles': typeof AuthenticatedBundlesRoute
   '/channels': typeof AuthenticatedChannelsRoute
   '/components': typeof AuthenticatedComponentsRoute
@@ -172,6 +179,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/bol-labels': typeof AuthenticatedBolLabelsRoute
   '/bundles': typeof AuthenticatedBundlesRoute
   '/channels': typeof AuthenticatedChannelsRoute
   '/components': typeof AuthenticatedComponentsRoute
@@ -197,6 +205,7 @@ export interface FileRoutesById {
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/auth': typeof AuthRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/_authenticated/bol-labels': typeof AuthenticatedBolLabelsRoute
   '/_authenticated/bundles': typeof AuthenticatedBundlesRoute
   '/_authenticated/channels': typeof AuthenticatedChannelsRoute
   '/_authenticated/components': typeof AuthenticatedComponentsRoute
@@ -222,6 +231,7 @@ export interface FileRouteTypes {
     | '/'
     | '/auth'
     | '/reset-password'
+    | '/bol-labels'
     | '/bundles'
     | '/channels'
     | '/components'
@@ -245,6 +255,7 @@ export interface FileRouteTypes {
     | '/'
     | '/auth'
     | '/reset-password'
+    | '/bol-labels'
     | '/bundles'
     | '/channels'
     | '/components'
@@ -269,6 +280,7 @@ export interface FileRouteTypes {
     | '/_authenticated'
     | '/auth'
     | '/reset-password'
+    | '/_authenticated/bol-labels'
     | '/_authenticated/bundles'
     | '/_authenticated/channels'
     | '/_authenticated/components'
@@ -325,6 +337,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/reset-password'
       preLoaderRoute: typeof ResetPasswordRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/_authenticated/bol-labels': {
+      id: '/_authenticated/bol-labels'
+      path: '/bol-labels'
+      fullPath: '/bol-labels'
+      preLoaderRoute: typeof AuthenticatedBolLabelsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/bundles': {
       id: '/_authenticated/bundles'
@@ -456,6 +475,7 @@ declare module '@tanstack/react-router' {
 }
 
 interface AuthenticatedRouteRouteChildren {
+  AuthenticatedBolLabelsRoute: typeof AuthenticatedBolLabelsRoute
   AuthenticatedBundlesRoute: typeof AuthenticatedBundlesRoute
   AuthenticatedChannelsRoute: typeof AuthenticatedChannelsRoute
   AuthenticatedComponentsRoute: typeof AuthenticatedComponentsRoute
@@ -477,6 +497,7 @@ interface AuthenticatedRouteRouteChildren {
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
+  AuthenticatedBolLabelsRoute: AuthenticatedBolLabelsRoute,
   AuthenticatedBundlesRoute: AuthenticatedBundlesRoute,
   AuthenticatedChannelsRoute: AuthenticatedChannelsRoute,
   AuthenticatedComponentsRoute: AuthenticatedComponentsRoute,

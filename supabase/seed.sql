@@ -1,0 +1,5 @@
+-- Local/demo seed ONLY. Never run against production.
+-- Historical migrations (2026-09-27) mixed demo products into schema
+-- migrations; they are immutable history and already archive demo rows.
+-- From 2026-12-19 on: schema changes go in migrations, demo data goes here.
+-- Intentionally empty until a demo dataset is explicitly requested.

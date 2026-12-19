@@ -15,3 +15,16 @@ Status: source snapshot for development and review; NOT production certified.
 Delivery gates: complete source audit, clean build, isolated staging migrations, account isolation tests, bol read-only integration, and approved production readiness assessment.
 
 Stockitup is a functional benchmark; its source code has not been copied.
+
+## Run locally
+```bash
+bun install --frozen-lockfile
+cp .env.example .env   # fill Supabase values; BOL_WRITE_ENABLED stays false
+bun run dev
+```
+## Verify
+```bash
+bun run check   # typecheck + lint + tests + build
+```
+Database: schema in `supabase/migrations/` (historical files are immutable),
+demo data only in `supabase/seed.sql`. CI runs the same checks on every PR.

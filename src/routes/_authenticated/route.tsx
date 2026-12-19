@@ -11,6 +11,7 @@ import {
   Settings,
   Layers,
   ScanSearch,
+  Warehouse,
 } from "lucide-react";
 
 const NAV = [
@@ -21,6 +22,7 @@ const NAV = [
   { to: "/components", label: "المخزون", Icon: Boxes },
   { to: "/orders", label: "الطلبات", Icon: ShoppingCart },
   { to: "/channels", label: "حسابات bol", Icon: Store },
+  { to: "/warehouse", label: "Magazijn", Icon: Warehouse },
   { to: "/movements", label: "السجل", Icon: History },
   { to: "/settings", label: "الإعدادات", Icon: Settings },
 ] as const;
@@ -41,6 +43,11 @@ const roleAr: Record<string, string> = {
   admin: "مدير",
   warehouse: "موظف مستودع",
   viewer: "مشاهدة فقط",
+  owner: "مالك",
+  ops: "عمليات",
+  purchasing: "مشتريات",
+  accounting: "محاسبة",
+  readonly: "مشاهدة فقط",
 };
 
 function Shell() {

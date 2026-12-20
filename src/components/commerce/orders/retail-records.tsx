@@ -3,7 +3,7 @@ import { readShipmentLabel } from "@/lib/bol.functions";
 import { toast } from "sonner";
 import { useState } from "react";
 import { PackageCheck } from "lucide-react";
-import { useChange, useSource, valueOf } from "@/lib/commerce-queries";
+import { useChange, useInspections, useSource, valueOf } from "@/lib/commerce-queries";
 import { usePermissions } from "@/lib/auth";
 import { supabase } from "@/integrations/supabase/client";
 import { euro, localDate, type RecordRow, type Channel } from "@/lib/commerce";
@@ -43,9 +43,7 @@ export function RetailRecords({
   const returns = useSource("return-rows", () =>
     supabase.from("bol_readonly_records").select("*").eq("kind", "return").order("id"),
   );
-  const inspections = useSource("inspections", () =>
-    supabase.from("return_inspections").select("*").order("id"),
-  );
+  const inspections = useInspections();
   const invoices = useSource(
     "retail-invoices",
     () => supabase.from("bol_readonly_records").select("*").eq("kind", "invoice").order("id"),

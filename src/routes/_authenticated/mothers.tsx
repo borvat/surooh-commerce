@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { usePermissions } from "@/lib/auth";
-import { useMarket } from "@/lib/commerce-queries";
+import { useInspections, useMarket } from "@/lib/commerce-queries";
 import { useFilters } from "@/lib/commerce-ui";
 import { catalogView, type CatalogDialog } from "@/lib/catalog-view";
 import { EmptyState, Jump, SourceHealth } from "@/components/commerce/kit";
@@ -16,11 +16,16 @@ export const Route = createFileRoute("/_authenticated/mothers")({
 function MothersPage() {
   const market = useMarket();
   const { catalog, mothers, parts, offers, sales } = market;
-  const view = useMemo(() => catalogView(catalog, sales.all), [catalog, sales]);
+  const { canEdit, allowed } = usePermissions();
+  const inspections = useInspections(allowed("المالية"));
+  const view = useMemo(
+    () => catalogView(catalog, sales.all, new Date(), inspections.data),
+    [catalog, sales, inspections.data],
+  );
   const filters = useFilters();
   const item = filters.get("item");
   const current = view.byId.get(item);
-  const { canEdit } = usePermissions();
+
   const [selected, set] = useState<CatalogDialog | null>(null);
   const dialog: CatalogDialog | null =
     selected ?? (canEdit && !item && filters.get("new") === "1" ? { action: "create" } : null);
@@ -34,10 +39,11 @@ function MothersPage() {
     market.orders.data &&
     market.lines.data
   );
+  const incomeReady = !!(salesReady && market.prices.data && inspections.data);
   const ready = !!(mothers.data && offers.data && parts.data);
   return (
     <div className="stack">
-      <SourceHealth sources={market.sources} />
+      <SourceHealth sources={[...market.sources, inspections]} />
       {ready ? (
         item ? (
           current ? (
@@ -45,6 +51,7 @@ function MothersPage() {
               key={current.m.id}
               product={current}
               catalog={catalog}
+              incomeReady={incomeReady}
               salesReady={salesReady}
               open={open}
             />
@@ -62,7 +69,12 @@ function MothersPage() {
             </EmptyState>
           )
         ) : (
-          <ProductTable rows={view.rows} open={open} salesReady={salesReady} />
+          <ProductTable
+            rows={view.rows}
+            open={open}
+            incomeReady={incomeReady}
+            salesReady={salesReady}
+          />
         )
       ) : null}
       {dialog && (

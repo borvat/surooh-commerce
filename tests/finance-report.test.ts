@@ -1,6 +1,13 @@
 import { test, expect } from "bun:test";
 import type { Sale } from "../src/lib/commerce";
-import { financialReport, type Inspection } from "../src/lib/finance-report";
+import { catalogView } from "../src/lib/catalog-view";
+import { catalogIndex, type Mother } from "../src/lib/commerce";
+import {
+  financialReport,
+  dailyIncome,
+  canReport,
+  type Inspection,
+} from "../src/lib/finance-report";
 const now = new Date("2026-03-29T12:00Z");
 const item = {
   key: "m",
@@ -69,4 +76,46 @@ test("partial inspections sum to the original amount even for fractional cents",
   const report = financialReport([third], rows, today, now);
   expect(report.refunded).toBe(100);
   expect(report.profit).toBe(0);
+});
+test("product card and dashboard reconcile a credit on a day without any new sale", () => {
+  const catalog = catalogIndex(
+    [
+      {
+        id: "m",
+        sku: "M",
+        platform_code: "SRH-000001",
+        name: "Product",
+        status: "active",
+        kind: "standard",
+        active: true,
+        on_hand: 100,
+        reserved: 0,
+        safety_buffer: 0,
+        organization_id: "org",
+      } as Mother,
+    ],
+    [],
+    [],
+  );
+  const old = { ...sale, at: "2026-02-01T22:00Z" };
+  const view = catalogView(catalog, [old], now, [move]);
+  expect(view.byId.get("m")?.financials).toMatchObject({ amount: 0, profit: -500, refunded: 700 });
+  const income = dailyIncome([old], [move], now);
+  expect(income).toMatchObject({ amount: 0, profit: -500 });
+  const corrected = dailyIncome([sale], [move], now);
+  expect(corrected.profit).toBe(financialReport([sale], [move], today, now).profit);
+  expect(corrected.amount).toBe(1400);
+  expect(catalogView(catalog, [sale], now, [move]).byId.get("m")?.financials?.profit).toBe(300);
+});
+test("a finance grant in one company cannot unlock totals from another company's sales", () => {
+  const companies = [
+    { id: "north", sections: ["الطلبات", "المالية"] },
+    { id: "south", sections: ["الطلبات"] },
+  ];
+  expect(canReport(companies)).toBe(false);
+  expect(canReport(companies, "south")).toBe(false);
+  expect(canReport(companies, "north")).toBe(true);
+  expect(canReport(companies, "missing")).toBe(false);
+  expect(canReport([...companies, { id: "other", sections: null }])).toBe(false);
+  expect(canReport([{ id: "north", sections: ["المالية"] }])).toBe(false);
 });

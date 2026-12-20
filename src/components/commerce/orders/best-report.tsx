@@ -1,5 +1,6 @@
 import { Flame } from "lucide-react";
-import { useMarket } from "@/lib/commerce-queries";
+import { canReport, financialReport } from "@/lib/finance-report";
+import { useInspections, useMarket } from "@/lib/commerce-queries";
 import { periods, periodValue } from "@/lib/order-view";
 import { salesReport } from "@/lib/reports";
 import { useFilters } from "@/lib/commerce-ui";
@@ -16,7 +17,9 @@ export function BestReport() {
   const period = periodValue(f.get("period")),
     source = f.get("source"),
     org = f.get("org");
-  const out = salesReport(market.sales.all, { period, source, org });
+  const filter = { period, source, org };
+  const now = new Date();
+  const out = salesReport(market.sales.all, filter, now);
   const unknown = unknownOrders(market.channels.data, source, org);
   const ready =
     market.channels.data &&
@@ -25,7 +28,17 @@ export function BestReport() {
     market.records.data &&
     market.mothers.data &&
     market.offers.data;
-  const finance = allowed("المالية");
+  const finance = allowed("المالية") && canReport(me?.companies, org);
+  const inspections = useInspections(finance);
+  const ledger =
+    finance && inspections.data && market.prices.data && market.parts.data
+      ? new Map(
+          financialReport(market.sales.all, inspections.data, filter, now).products.map((p) => [
+            p.key,
+            p.profit,
+          ]),
+        )
+      : null;
   const page = usePages(out.top, f.key, 12);
   const headers = [
     "#",
@@ -37,7 +50,7 @@ export function BestReport() {
   ];
   return (
     <div className="stack">
-      <SourceHealth sources={market.sources} />
+      <SourceHealth sources={[...market.sources, inspections]} />
       <div className="filters">
         <div className="chips">
           {Object.entries(periods).map(([v, label]) => (
@@ -85,7 +98,7 @@ export function BestReport() {
                 p.mother?.platform_code,
                 p.units,
                 p.pieces,
-                ...(finance ? [euro(p.amount), euro(p.profit)] : []),
+                ...(finance ? [euro(p.amount), euro(ledger?.get(p.key))] : []),
               ])}
             />
           }
@@ -135,7 +148,7 @@ export function BestReport() {
                               <bdi>{euro(p.amount)}</bdi>
                             </td>
                             <td>
-                              <bdi>{euro(p.profit)}</bdi>
+                              <bdi>{euro(ledger?.get(p.key))}</bdi>
                             </td>
                           </>
                         )}

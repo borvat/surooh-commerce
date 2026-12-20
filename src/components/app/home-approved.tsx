@@ -1,4 +1,5 @@
-import { usePreferences } from "@/lib/commerce-queries";
+import { dailyIncome, canReport } from "@/lib/finance-report";
+import { useInspections, usePreferences } from "@/lib/commerce-queries";
 import { secondaryValue } from "@/lib/report-language";
 import { tone, type Tone } from "@/components/commerce/ui-tools";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -215,6 +216,9 @@ function Shortcuts({ hints }: { hints: string[] }) {
 export function HomeApproved() {
   const { allowed, canOperate } = usePermissions();
   const market = useMarket();
+  const { data: viewer } = useMe();
+  const finance = allowed("المالية") && canReport(viewer?.companies);
+  const inspections = useInspections(finance);
   const { current: options } = usePreferences();
   const { catalog, sales, channels } = market;
   const suppliers = useSource(
@@ -242,7 +246,15 @@ export function HomeApproved() {
     () => supabase.from("bol_readonly_records").select("id").eq("kind", "return").order("id"),
     allowed("الطلبات"),
   );
-  const sources = [...market.sources, suppliers, invoices, sellerDocs, canalDocs, returns];
+  const sources = [
+    ...market.sources,
+    inspections,
+    suppliers,
+    invoices,
+    sellerDocs,
+    canalDocs,
+    returns,
+  ];
   const [date, setDate] = useState(false);
   const dateRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -269,9 +281,10 @@ export function HomeApproved() {
   }).format(now);
   const links = homeLinks(sales.source);
   const snap = dailySnapshot(sales.primary, now);
-  const { amount, profit, top, open, late, today, missing, missingPieces } = snap;
-  const finance = allowed("المالية"),
-    orders = allowed("الطلبات"),
+  const { top, open, late, today, missing, missingPieces } = snap;
+  const income = dailyIncome(sales.primary, inspections.data ?? [], now);
+  const { amount, profit } = income;
+  const orders = allowed("الطلبات"),
     products = allowed("المنتجات");
   const visibleChannels = channels.data?.filter((c) => !c.is_demo);
   const failed =
@@ -293,7 +306,7 @@ export function HomeApproved() {
   );
   const stockReady = !!(products && market.mothers.data && market.offers.data && market.parts.data);
   const detailsReady = ready && market.lines.data && market.orders.data;
-  const profitReady = detailsReady && stockReady && !!market.prices.data;
+  const profitReady = detailsReady && stockReady && !!market.prices.data && !!inspections.data;
   const hasUnpricedLines =
     finance && detailsReady && today.some((o) => o.lines.some((l) => l.amount == null));
   const groups: {
@@ -469,7 +482,7 @@ export function HomeApproved() {
               >
                 {ready && (
                   <>
-                    <Trend value={snap.revenueChange} />
+                    <Trend value={income.revenueChange} />
                     {amount != null && amount > 0 && <Spark values={snap.cumulative} />}
                   </>
                 )}
@@ -490,10 +503,12 @@ export function HomeApproved() {
                         : `${missing.length} بند بلا تكلفة مثبتة`
                       : profit == null
                         ? "بيانات التكلفة غير مكتملة"
-                        : "لا مبيعات اليوم")
+                        : income.returns.length
+                          ? "تسوية مرتجعات سابقة"
+                          : "لا مبيعات اليوم")
                 }
               >
-                {profitReady && profit != null && <Trend value={snap.profitChange} />}
+                {profitReady && profit != null && <Trend value={income.profitChange} />}
                 {profitReady && profit == null && <Pill color="amber">يحتاج مراجعة</Pill>}
               </Metric>
             </>
@@ -589,7 +604,9 @@ export function HomeApproved() {
                       "عرض تقرير الكميات"
                     )}
                   </span>
-                  {finance && snap.share != null && <b>{snap.share}% من مبيعات اليوم</b>}
+                  {finance && !!amount && snap.topTotal != null && (
+                    <b>{Math.round((snap.topTotal * 100) / amount)}% من مبيعات اليوم</b>
+                  )}
                   <ChevronLeft size={15} />
                 </Jump>
               </>

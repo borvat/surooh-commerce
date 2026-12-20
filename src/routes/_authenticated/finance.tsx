@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useMe } from "@/lib/auth";
-import { useMarket, useSource } from "@/lib/commerce-queries";
+import { useMarket, useInspections, useSource } from "@/lib/commerce-queries";
 import { useFilters } from "@/lib/commerce-ui";
 import { localDate, euro } from "@/lib/commerce";
 import { financialReport, amountCell } from "@/lib/finance-report";
@@ -42,9 +42,7 @@ function Finance() {
   const { data: me } = useMe(),
     market = useMarket(),
     f = useFilters();
-  const inspections = useSource("inspections", () =>
-    supabase.from("return_inspections").select("*").order("id"),
-  );
+  const inspections = useInspections();
   const vendors = useSource("suppliers", () =>
     supabase.from("suppliers").select("*").order("name").order("id"),
   );

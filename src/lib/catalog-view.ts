@@ -1,3 +1,4 @@
+import { financialReport, type Inspection } from "./finance-report";
 import type { Catalog, Mother, Offer, Sale } from "./commerce";
 import { bestSellers, periodRows } from "./commerce";
 import { amsterdamDayStart } from "./home-bol-orders";
@@ -16,7 +17,20 @@ export const catalogFilters: Record<string, string> = {
   reorder: "إعادة طلب قريب",
   alerts: "جميع التنبيهات",
 };
-export function catalogView(catalog: Catalog, sales: Sale[], now = new Date()) {
+export function catalogView(
+  catalog: Catalog,
+  sales: Sale[],
+  now = new Date(),
+  inspections?: Inspection[],
+) {
+  const ledger = inspections
+    ? new Map(
+        financialReport(sales, inspections, { period: "month30" }, now).products.map((p) => [
+          p.key,
+          p,
+        ]),
+      )
+    : null;
   const window = periodRows(sales, amsterdamDayStart(now, -29), amsterdamDayStart(now, 1));
   const performance = new Map(bestSellers(window).map((row) => [row.key, row]));
   const decorate = (m: Mother) => {
@@ -61,6 +75,7 @@ export function catalogView(catalog: Catalog, sales: Sale[], now = new Date()) {
       reasons,
       image,
       aggregate,
+      financials: ledger?.get(m.id),
       sold,
       cover,
       keywords: catalog.keywords(m),

@@ -135,3 +135,10 @@ export function usePreferences(orgId?: string) {
   const current = preferences.data?.find((p) => p.organization_id === company);
   return { current, preferences };
 }
+export function useInspections(enabled = true) {
+  return useSource(
+    "inspections",
+    () => supabase.from("return_inspections").select("*").order("id"),
+    enabled,
+  );
+}

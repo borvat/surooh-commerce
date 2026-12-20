@@ -1,3 +1,4 @@
+import { canReport } from "@/lib/finance-report";
 import { Fragment, useState } from "react";
 import {
   Boxes,
@@ -43,10 +44,12 @@ export function ProductTable({
   rows,
   open,
   salesReady,
+  incomeReady,
 }: {
   rows: Product[];
   open: (action: CatalogDialog) => void;
   salesReady: boolean;
+  incomeReady: boolean;
 }) {
   const filters = useFilters();
   const { get, update } = filters;
@@ -287,7 +290,7 @@ export function ProductTable({
               </thead>
               <tbody>
                 {page.visible.map((row) => {
-                  const { m, children, available, image, aggregate } = row;
+                  const { m, children, available, image, aggregate, financials } = row;
                   const shown = expanded === m.id;
                   const accounts = [
                     ...new Set(children.map((c) => c.store_name || c.seller_account)),
@@ -362,13 +365,24 @@ export function ProductTable({
                         </td>
                         {permissions && (
                           <td>
-                            {showSales && aggregate ? (
+                            {showSales &&
+                            incomeReady &&
+                            financials &&
+                            canReport(me?.companies, m.organization_id) ? (
                               <>
-                                <bdi className={(aggregate.profit ?? 0) < 0 ? "bad" : "good"}>
-                                  {euro(aggregate.profit)}
+                                <bdi
+                                  className={
+                                    financials.profit == null
+                                      ? "muted"
+                                      : financials.profit < 0
+                                        ? "bad"
+                                        : "good"
+                                  }
+                                >
+                                  {euro(financials.profit)}
                                 </bdi>
                                 <small className="muted">
-                                  {num(row.sold)} {aggregate.pieces != null ? "قطعة" : "وحدة"}
+                                  {num(row.sold)} {aggregate?.pieces != null ? "قطعة" : "وحدة"}
                                 </small>
                               </>
                             ) : (

@@ -1,5 +1,6 @@
 import type { Tables } from "@/integrations/supabase/types";
-import { bestSellers, groupBy, totalKnown, type Sale, type SaleLine } from "./commerce";
+import { amsterdamDayStart } from "./home-bol-orders";
+import { bestSellers, delta, groupBy, totalKnown, type Sale, type SaleLine } from "./commerce";
 import { filterSales, reportRange } from "./reports";
 import { civilDay } from "./order-view";
 export type Inspection = Tables<"return_inspections">;
@@ -73,6 +74,37 @@ function stats(orders: Sale[], returns: Movement[]) {
     totalKnown(lines.map((l) => l.amount)) === amount ? profitFor(amount, totals) : null;
   return { amount, profit, ...totals };
 }
+// A cross-company order list can include stores in which this user is a
+// seller only. Never enable combined finance totals from one company's role.
+export function canReport(
+  companies: readonly { id: string; sections: readonly string[] | null }[] | undefined,
+  org = "",
+) {
+  const scope =
+    companies?.filter((c) => (!org || c.id === org) && c.sections?.includes("الطلبات")) ?? [];
+  return scope.length > 0 && scope.every((c) => c.sections?.includes("المالية"));
+}
+
+function periodLedger(all: Sale[], moves: Movement[], start: Date, end: Date) {
+  const orders = all.filter(
+    (o) => (o.active || o.stage === "returned") && inWindow(o.at, start, end),
+  );
+  const returns = moves.filter((r) => inWindow(r.at, start, end));
+  return { orders, returns, ...stats(orders, returns) };
+}
+
+export function dailyIncome(sales: Sale[], inspections: Inspection[], now = new Date()) {
+  const moves = movements(sales, inspections);
+  const start = amsterdamDayStart(now);
+  const current = periodLedger(sales, moves, start, amsterdamDayStart(now, 1));
+  const prior = periodLedger(sales, moves, amsterdamDayStart(now, -1), start);
+  return {
+    ...current,
+    profitChange: delta(current.profit, prior.profit),
+    revenueChange: delta(current.amount, prior.amount),
+  };
+}
+
 // Attribute a sale to its order day and a credit to the day of inspection.
 // Stock that passes inspection recovers purchase cost. Disposals do not.
 // Neither shipping nor marketplace fees are assumed to have been refunded.
@@ -84,10 +116,8 @@ export function financialReport(
 ) {
   const { start, end } = reportRange(filter, now);
   const all = filterSales(sales, filter);
-  const orders = all.filter(
-    (o) => (o.active || o.stage === "returned") && inWindow(o.at, start, end),
-  );
-  const returns = movements(all, inspections).filter((r) => inWindow(r.at, start, end));
+  const ledger = periodLedger(all, movements(all, inspections), start, end);
+  const { orders, returns } = ledger;
   const perDay = groupBy(orders, (o) => civilDay(o.at!)),
     dayCredits = groupBy(returns, (r) => civilDay(r.at));
   const daily = [...new Set([...perDay.keys(), ...dayCredits.keys()])]
@@ -129,7 +159,7 @@ export function financialReport(
       profit: profitFor(amount, totals),
     };
   });
-  return { start, end, orders, returns, daily, channels, products, ...stats(orders, returns) };
+  return { start, end, daily, channels, products, ...ledger };
 }
 export type FinancialReport = ReturnType<typeof financialReport>;
 export const amountCell = (value: number | null) =>

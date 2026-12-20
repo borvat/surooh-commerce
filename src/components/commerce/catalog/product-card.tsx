@@ -16,7 +16,8 @@ import { euro, localDate, type Catalog, type Offer } from "@/lib/commerce";
 import { distinct, labelOf, useFilters } from "@/lib/commerce-ui";
 import { listingQty, listingStore, type CatalogDialog, type Product } from "@/lib/catalog-view";
 import { useSource } from "@/lib/commerce-queries";
-import { usePermissions } from "@/lib/auth";
+import { canReport } from "@/lib/finance-report";
+import { useMe, usePermissions } from "@/lib/auth";
 import {
   Btn,
   EmptyState,
@@ -212,13 +213,17 @@ export function ProductCard({
   catalog,
   open,
   salesReady,
+  incomeReady,
 }: {
   product: Product;
   catalog: Catalog;
   open: Open;
   salesReady: boolean;
+  incomeReady: boolean;
 }) {
-  const { m, flags, aggregate, cover, reasons } = product;
+  const { m, flags, aggregate, cover, reasons, financials } = product;
+  const { data: me } = useMe();
+  const canShowIncome = canReport(me?.companies, m.organization_id);
   const { canEdit, allowed } = usePermissions();
   const parts = catalog.components(m),
     parents = catalog.parents.get(m.id) ?? [];
@@ -394,13 +399,15 @@ export function ProductCard({
           <span>
             أيام كفاية المخزون <b>{salesVisible ? (cover ?? "—") : "—"}</b>
           </span>
-          {allowed("المالية") && salesVisible && (
+          {allowed("المالية") && salesVisible && canShowIncome && (
             <>
               <span>
-                إجمالي المبيعات <bdi>{aggregate ? euro(aggregate.amount) : euro(0)}</bdi>
+                إجمالي المبيعات{" "}
+                <bdi>{incomeReady ? euro(financials ? financials.amount : 0) : "—"}</bdi>
               </span>
               <span>
-                الربح والخسارة <bdi>{aggregate ? euro(aggregate.profit) : euro(0)}</bdi>
+                الربح والخسارة{" "}
+                <bdi>{incomeReady ? euro(financials ? financials.profit : 0) : "—"}</bdi>
               </span>
               <Jump href={"/finance?period=month30&mother=" + m.id} className="text-btn">
                 عرض التقرير

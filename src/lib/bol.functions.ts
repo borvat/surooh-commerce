@@ -486,7 +486,7 @@ export const updateBolOffer = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const { updateOffer, assertBolWritesEnabled } = await import("./bol.server");
-    assertBolWritesEnabled();
+    assertBolWritesEnabled(data);
     const { data: l, error } = await context.supabase
       .from("channel_listings")
       .select("id, channel_id, external_offer_id, fulfillment_method")

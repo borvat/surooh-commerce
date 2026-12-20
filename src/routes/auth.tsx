@@ -75,12 +75,21 @@ function AuthPage() {
         </div>
         <form onSubmit={submit} className="space-y-3">
           <div className="space-y-1">
-            <Label>البريد الإلكتروني</Label>
-            <Input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+            <Label htmlFor="auth-email">البريد الإلكتروني</Label>
+            <Input
+              id="auth-email"
+              autoComplete="email"
+              type="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
           </div>
           <div className="space-y-1">
-            <Label>كلمة المرور</Label>
+            <Label htmlFor="auth-password">كلمة المرور</Label>
             <Input
+              id="auth-password"
+              autoComplete={mode === "in" ? "current-password" : "new-password"}
               type="password"
               required
               minLength={6}

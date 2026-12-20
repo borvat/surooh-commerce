@@ -41,8 +41,10 @@ function ResetPassword() {
       <form onSubmit={submit} className="w-full max-w-sm space-y-3 rounded-md border bg-card p-6">
         <h1 className="text-lg font-semibold">تعيين كلمة مرور جديدة</h1>
         <div className="space-y-1">
-          <Label>كلمة المرور الجديدة</Label>
+          <Label htmlFor="reset-password">كلمة المرور الجديدة</Label>
           <Input
+            id="reset-password"
+            autoComplete="new-password"
             type="password"
             required
             minLength={6}

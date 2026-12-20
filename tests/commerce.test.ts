@@ -1,0 +1,136 @@
+import { describe, expect, test } from "bun:test";
+import { amsterdamDayStart, pastDeadline } from "../src/lib/home-bol-orders";
+import {
+  catalogIndex,
+  salesIndex,
+  dailySnapshot,
+  totalKnown,
+  delta,
+  type Mother,
+  type Offer,
+  type RecordRow,
+  type Price,
+  type Part,
+} from "../src/lib/commerce";
+
+const product = (id: string) =>
+  ({
+    id,
+    organization_id: "co",
+    sku: "P-" + id,
+    name: "Product " + id,
+    status: "active",
+    kind: "standard",
+    purchase_price_cents: 100,
+    commission_cents: 50,
+    shipping_cents: 50,
+    on_hand: 100,
+    reserved: 8,
+    safety_buffer: 2,
+  }) as Mother;
+const offer = (id: string, channel_id: string, mother_id: string, ean: string, pack = 1) =>
+  ({
+    id,
+    mother_id,
+    channel_id,
+    ean,
+    organization_id: "co",
+    bol_offer_id: id,
+    pieces_from_mother: pack,
+    mapping_status: "CONFIRMED",
+    fulfillment: "FBR",
+  }) as Offer;
+const now = new Date("2026-03-29T21:59:59Z");
+const catalog = catalogIndex(
+  [product("a"), product("b")],
+  [
+    offer("1", "north", "a", "123", 6),
+    offer("2", "north", "a", "234"),
+    offer("3", "south", "b", "123"),
+  ],
+  [],
+);
+function order(channel: string, id: string, code: string, n = 1, method = "FBR"): RecordRow {
+  return {
+    kind: "order",
+    organization_id: "co",
+    channel_id: channel,
+    external_id: id,
+    status: "OPEN",
+    occurred_at: now.toISOString(),
+    raw: {
+      orderItems: [
+        {
+          product: { ean: code },
+          quantity: n,
+          unitPrice: 10,
+          fulfilment: { method, latestDeliveryDate: "2026-03-29" },
+        },
+      ],
+    },
+  } as RecordRow;
+}
+describe("one calculation behind list, report and home", () => {
+  test("Amsterdam clock covers both DST edges, deadline includes whole delivery day", () => {
+    expect(amsterdamDayStart(now).toISOString()).toBe("2026-03-28T23:00:00.000Z");
+    expect(amsterdamDayStart(now, 1).toISOString()).toBe("2026-03-29T22:00:00.000Z");
+    const fall = new Date("2026-10-25T18:55:00Z");
+    expect(+amsterdamDayStart(fall, 1) - +amsterdamDayStart(fall)).toBe(25 * 3600000);
+    expect(pastDeadline("2026-03-29", now)).toBe(false);
+    expect(pastDeadline("2026-03-29", new Date(+now + 1000))).toBe(true);
+  });
+  test("one order per channel, all FBB open, physical pieces vs offer units", () => {
+    const rows = [
+      order("north", "01", "123", 2),
+      order("north", "01", "123", 2),
+      order("north", "02", "234"),
+      order("south", "01", "123"),
+      order("north", "03", "999", 1, "FBB"),
+    ];
+    const view = dailySnapshot(salesIndex(catalog, [], rows, [], [], now).primary, now);
+    expect(view.open.length).toBe(4);
+    expect(view.today.length).toBe(4);
+    expect(view.amount).toBe(5000);
+    expect(view.profit).toBeNull();
+    expect(view.missingPieces).toBeNull();
+    expect(view.top[0]).toMatchObject({
+      key: "a",
+      pieces: 13,
+      units: 3,
+      amount: 3000,
+      profit: 1400,
+    });
+    expect(view.top.find((t) => t.key === "b")?.units).toBe(1);
+    expect(catalog.keywords(product("a"))).toContain("234");
+    expect(view.share).toBe(100);
+  });
+  test("exclude cancelled and future-day sales, preserve old open orders", () => {
+    const rows = [
+      { ...order("north", "1", "123"), status: "CANCELLED" },
+      { ...order("north", "2", "234"), occurred_at: "2026-03-28T03:00:00Z" },
+      { ...order("north", "3", "234"), occurred_at: "2026-03-30T06:00:00Z" },
+    ];
+    const view = dailySnapshot(salesIndex(catalog, [], rows, [], [], now).primary, now);
+    expect(view.today).toHaveLength(0);
+    expect(view.open).toHaveLength(2);
+    expect(view.top).toHaveLength(0);
+    expect(view.share).toBeNull();
+  });
+  test("historical cost, composite packs and missing values", () => {
+    const combo = { ...product("kit"), kind: "composite" };
+    const c = catalogIndex(
+      [combo, product("a"), { ...product("b"), on_hand: 45 }],
+      [],
+      [
+        { composite_mother_id: "kit", component_mother_id: "a", qty_per_unit: 4 },
+        { composite_mother_id: "kit", component_mother_id: "b", qty_per_unit: 3 },
+      ] as Part[],
+      [{ mother_id: "a", unit_price_cents: 75, created_at: "2026-01-05" }] as Price[],
+    );
+    expect(c.quantity(combo)).toBe(11);
+    expect(c.purchase(combo, now.toISOString())).toBe(600);
+    expect(c.purchase(combo, "2025-12-01")).toBeNull();
+    expect(delta(100, 0)).toBeNull();
+    expect(totalKnown([0, null])).toBeNull();
+  });
+});

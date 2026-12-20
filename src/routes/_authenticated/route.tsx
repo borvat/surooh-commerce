@@ -1,16 +1,8 @@
-import {
-  createFileRoute,
-  Outlet,
-  redirect,
-  Link,
-  useNavigate,
-  useLocation,
-  useRouterState,
-} from "@tanstack/react-router";
+import { Workspace } from "@/components/commerce/workspace";
+import { createFileRoute, Outlet, redirect, useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   Home,
-  LogOut,
   Boxes,
   Package,
   ShoppingCart,
@@ -98,116 +90,40 @@ export const Route = createFileRoute("/_authenticated")({
   component: Shell,
 });
 
-const roleAr: Record<string, string> = {
-  admin: "مدير",
-  warehouse: "موظف مستودع",
-  viewer: "مشاهدة فقط",
-  owner: "مالك",
-  ops: "عمليات",
-  purchasing: "مشتريات",
-  accounting: "محاسبة",
-  readonly: "مشاهدة فقط",
-};
-
 function Shell() {
-  const { data: me } = useMe();
-  const location = useLocation();
-  const qc = useQueryClient();
+  const q = useMe();
+  const client = useQueryClient();
   const navigate = useNavigate();
-  async function signOut() {
-    await qc.cancelQueries();
-    qc.clear();
-    await supabase.auth.signOut();
-    navigate({ to: "/auth", replace: true });
-  }
-  // Home page carries its own approved-image sidebar/layout (Sam, 2026-12-20).
-  // While navigating away, the home board stays mounted until the target
-  // loads; showing the shell sidebar then overlaps two sidebars. Keep the
-  // shell hidden until the dashboard match is really gone.
-  const onDashboard = useRouterState({
-    select: (st) => st.matches.some((m) => m.routeId.includes("dashboard")),
-  });
-  if (location.pathname === "/dashboard" || onDashboard) {
+  if (q.isLoading)
     return (
-      <>
-        {me?.role ? <AutoSyncScheduler /> : null}
-        <Outlet />
-      </>
+      <div className="blank" role="status">
+        جارٍ تحميل صلاحياتك…
+      </div>
     );
-  }
+  if (q.isError || !q.data?.role)
+    return (
+      <section className="blank">
+        <h1>{q.isError ? "تعذّر التحقق من صلاحياتك" : "لا توجد عضوية نشطة"}</h1>
+        <p>{q.isError ? "تأكد من الاتصال وحاول مجددًا" : "تواصل مع مشرف شركتك لتفعيل حسابك"}</p>
+        <button onClick={() => void q.refetch()}>إعادة المحاولة</button>
+        <button
+          onClick={async () => {
+            await supabase.auth.signOut();
+            client.clear();
+            void navigate({ to: "/auth", replace: true });
+          }}
+        >
+          تسجيل الخروج
+        </button>
+      </section>
+    );
   return (
-    <div className="flex min-h-screen flex-col md:flex-row">
-      {me?.role ? <AutoSyncScheduler /> : null}
-      <aside className="hidden w-60 shrink-0 flex-col bg-[#00175f] text-white md:flex">
-        <div className="px-4 py-6 text-center">
-          <div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl border border-blue-300/50 text-3xl">
-            ⬡
-          </div>
-          <div className="mt-2 text-3xl font-extrabold">منصتي</div>
-          <div className="text-xs text-blue-200">لوحة إدارة المنتجات</div>
-        </div>
-        <nav className="flex-1 space-y-1 p-2 text-[15px]">
-          {NAV.map(({ to, label, Icon }) => (
-            <Link
-              key={to}
-              to={to}
-              className="flex items-center gap-3 rounded-xl px-4 py-3 font-semibold text-blue-50 hover:bg-white/10"
-              activeProps={{
-                className: "bg-blue-600 text-white font-bold shadow",
-              }}
-            >
-              <Icon className="h-4 w-4" /> {label}
-            </Link>
-          ))}
-        </nav>
-        <div className="mx-3 mb-3 rounded-2xl border border-blue-300/40 bg-white/5 p-4 text-center text-sm">
-          <div className="font-bold">تحتاج مساعدة؟</div>
-          <div className="mt-1 text-blue-200">تواصل مع الدعم الفني</div>
-          <Link
-            to="/chat"
-            className="mt-3 block rounded-lg border border-blue-300 px-3 py-2 font-bold"
-          >
-            الدعم
-          </Link>
-        </div>
-        <div className="border-t border-white/10 p-3 text-xs">
-          <div className="truncate" dir="ltr">
-            {me?.email}
-          </div>
-          <div className="text-sidebar-primary">{me?.role ? roleAr[me.role] : ""}</div>
-          <button
-            onClick={signOut}
-            className="mt-2 flex items-center gap-1 hover:text-sidebar-accent-foreground"
-          >
-            <LogOut className="h-3 w-3" /> تسجيل الخروج
-          </button>
-        </div>
-      </aside>
-      <nav className="flex gap-1 overflow-x-auto bg-sidebar p-2 text-sm text-sidebar-foreground md:hidden">
-        {NAV.map(({ to, label }) => (
-          <Link
-            key={to}
-            to={to}
-            className="whitespace-nowrap rounded px-3 py-1.5"
-            activeProps={{ className: "bg-sidebar-accent text-sidebar-accent-foreground" }}
-          >
-            {label}
-          </Link>
-        ))}
-      </nav>
-      <main className="min-w-0 flex-1">
-        {me && !me.role ? (
-          <div className="p-10">
-            <h1 className="text-lg font-semibold">لا يمكنك الدخول بعد</h1>
-            <p className="mt-2 text-muted-foreground">
-              أنت مسجّل باسم <span dir="ltr">{me.email}</span>، لكنك لست عضواً في أي شركة. اطلب من
-              مدير الشركة إضافتك من صفحة الإعدادات.
-            </p>
-          </div>
-        ) : (
-          <Outlet />
-        )}
-      </main>
-    </div>
+    <Workspace
+      key={q.data.id + q.data.orgId}
+      tools={NAV.map(({ to, label, Icon }) => [to, label, Icon])}
+    >
+      {(q.data.role === "admin" || q.data.role === "owner") && <AutoSyncScheduler />}
+      <Outlet />
+    </Workspace>
   );
 }

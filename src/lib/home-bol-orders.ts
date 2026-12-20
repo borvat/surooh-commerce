@@ -21,6 +21,8 @@ import {
 } from "./bol-order-items";
 
 export type BolOrderRecord = {
+  channel_id?: string | null;
+  organization_id?: string | null;
   external_id?: string | null;
   status: string | null;
   amount_cents: number | null;
@@ -49,25 +51,43 @@ export type BolHomeStats = {
   todayItems: { ean: string; title: string | null; quantity: number; amountCents: number }[];
 };
 
+export const tradingZone = "Europe/Amsterdam";
+const amsterdamClock = new Intl.DateTimeFormat("en-GB", {
+  timeZone: tradingZone,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  hourCycle: "h23",
+  minute: "2-digit",
+  second: "2-digit",
+});
+export function pastDeadline(value: string | undefined | null, now = new Date()) {
+  if (!value) return false;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value))
+    return now >= amsterdamDayStart(new Date(value + "T12:00:00Z"), 1);
+  return new Date(value) < now;
+}
+
 /** Start instant of the Europe/Amsterdam calendar day containing `d`,
  * shifted by `addDays` Amsterdam days. */
 export function amsterdamDayStart(d: Date, addDays = 0): Date {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Europe/Amsterdam",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(d);
-  const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? 0);
-  // Amsterdam midnight as if UTC, then correct by the zone offset at
-  // that instant (one iteration is exact outside the DST switch hour).
-  let guess = Date.UTC(get("year"), get("month") - 1, get("day") + addDays);
-  for (let i = 0; i < 2; i++) {
-    const local = new Date(
-      new Date(guess).toLocaleString("en-US", { timeZone: "Europe/Amsterdam" }),
-    ).getTime();
-    guess += Date.UTC(get("year"), get("month") - 1, get("day") + addDays) - local;
-  }
+  const civil = (instant: Date) => {
+    const parts = amsterdamClock.formatToParts(instant);
+    const field = (part: string) => Number(parts.find((p) => p.type === part)?.value);
+    return Date.UTC(
+      field("year"),
+      field("month") - 1,
+      field("day"),
+      field("hour"),
+      field("minute"),
+      field("second"),
+    );
+  };
+  const midnight = new Date(civil(d));
+  const target = midnight.setUTCHours(0, 0, 0, 0) + addDays * 86400000;
+  let guess = target;
+  for (let n = 0; n < 3; n++) guess += target - civil(new Date(guess));
   return new Date(guess);
 }
 
@@ -92,8 +112,9 @@ export function dedupeBolOrders(records: BolOrderRecord[]): BolOrderRecord[] {
       anonymous.push(r);
       continue;
     }
-    const cur = byId.get(id);
-    if (!cur || score(r) > score(cur)) byId.set(id, r);
+    const key = JSON.stringify([r.organization_id, r.channel_id, id]);
+    const cur = byId.get(key);
+    if (!cur || score(r) > score(cur)) byId.set(key, r);
   }
   return [...byId.values(), ...anonymous];
 }
@@ -139,15 +160,20 @@ export function bolHomeStats(recordsIn: BolOrderRecord[], now = new Date()): Bol
     return !!t && !Number.isNaN(t.getTime()) && t >= from && (!to || t < to);
   };
   const live = records.filter((r) => !isCancelled(r));
-  const today = live.filter((r) => inDay(r, start));
+  const end = amsterdamDayStart(now, 1);
+  const today = live.filter((r) => inDay(r, start, end));
   const yesterday = live.filter((r) => inDay(r, yStart, start));
   const sum = (rows: BolOrderRecord[]) => rows.reduce((s, r) => s + recordAmount(r), 0);
 
   const late = records.filter((r) => {
     if ((r.status ?? "").toUpperCase() !== "OPEN") return false;
     return (r.raw?.orderItems ?? []).some((i) => {
-      const due = i.latestDeliveryDate ?? i.expiryDate;
-      return !!due && new Date(due) < now;
+      const due =
+        i.fulfilment?.latestDeliveryDate ??
+        i.latestDeliveryDate ??
+        i.fulfilment?.expiryDate ??
+        i.expiryDate;
+      return effectiveQty(i) > (i.quantityShipped ?? 0) && pastDeadline(due, now);
     });
   });
   const oldestLateHours = late.length

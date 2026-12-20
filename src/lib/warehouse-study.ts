@@ -4,6 +4,7 @@
  * quantity. Composite mothers keep only name + codes; stock lives on
  * component mothers. Packbon shows the final piece count to the worker.
  */
+import { amsterdamDayStart, tradingZone } from "./home-bol-orders";
 export type MotherKind = "standard" | "composite";
 export type MotherStatus = "active" | "paused" | "retired";
 
@@ -141,10 +142,18 @@ export function packbonFinalPieces(orderQty: number, piecesPerOfferAtSale: numbe
 }
 
 export type OrderStage =
-  "new" | "confirmed" | "awaiting_shipment" | "shipped" | "delivered" | "cancelled" | "returned";
+  | "new"
+  | "preparing"
+  | "confirmed"
+  | "awaiting_shipment"
+  | "shipped"
+  | "delivered"
+  | "cancelled"
+  | "returned";
 
 export const ORDER_STAGES: { key: OrderStage; label: string }[] = [
   { key: "new", label: "طلبات جديدة" },
+  { key: "preparing", label: "قيد التجهيز" },
   { key: "confirmed", label: "تم تأكيد الطلب" },
   { key: "awaiting_shipment", label: "انتظار الشحن" },
   { key: "shipped", label: "تم الشحن" },
@@ -160,15 +169,13 @@ export function isLate(shipBy: string | null | undefined, stage: OrderStage, now
 
 export type SalesPeriod = "today" | "week" | "month30" | "year" | "days360";
 export function periodStart(period: SalesPeriod, now = new Date()): Date {
-  const d = new Date(now);
-  if (period === "today") d.setHours(0, 0, 0, 0);
-  else if (period === "week") d.setDate(d.getDate() - 7);
-  else if (period === "month30") d.setDate(d.getDate() - 30);
-  else if (period === "year") {
-    d.setMonth(0, 1);
-    d.setHours(0, 0, 0, 0);
-  } else d.setDate(d.getDate() - 360);
-  return d;
+  if (period === "year") {
+    const year = new Intl.DateTimeFormat("en", { timeZone: tradingZone, year: "numeric" }).format(
+      now,
+    );
+    return amsterdamDayStart(new Date(year + "-01-01T12:00:00Z"));
+  }
+  return amsterdamDayStart(now, { today: 0, week: -6, month30: -29, days360: -359 }[period]);
 }
 
 /** Aggregate sales by mother: 100 duplicate EANs = one mother quantity. */

@@ -2,6 +2,7 @@
 // retailer identity -> offers/stock export -> open orders -> status/log.
 // Used by the in-app scheduler, the manual fallback button, and the
 // /api/cron/bol-sync endpoint (external scheduler, SYNC_CRON_SECRET).
+import { openRetailerLines, type BolOrderItem } from "./bol-order-items";
 import { isSyncDue, nextSyncAfterFailure, nextSyncAfterSuccess } from "./auto-sync";
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -94,35 +95,47 @@ export async function syncChannelNow(
     // sync can never write to bol. Sam 2026-12-20.
     const { pullBolMcpReadonly, callBolMcpTool } = await import("./bol-mcp.server");
     const token = await loadToken(channelId);
-    const { data: knownOrders } = await supabaseAdmin
-      .from("bol_readonly_records" as never)
-      .select("external_id, amount_cents, raw")
-      .eq("channel_id", channelId)
-      .eq("kind", "order")
-      .not("amount_cents", "is", null)
-      .order("occurred_at", { ascending: false, nullsFirst: false })
-      .limit(1000);
     type KnownOrder = {
       external_id: string;
-      amount_cents: number;
-      raw?: { orderItems?: unknown[] } | null;
+      status: string | null;
+      amount_cents: number | null;
+      occurred_at: string | null;
+      items: BolOrderItem[] | null;
     };
-    const knownRows = (knownOrders ?? []) as KnownOrder[];
-    const knownOrderAmounts = new Map<string, number>(
-      knownRows.map((r) => [r.external_id, r.amount_cents]),
-    );
-    // Stored detail items, so a sync skipping detail fetch never
-    // overwrites priced raw with the bare list payload (best-sellers
-    // lost their values/ranks that way, Sam 2026-12-20).
-    const knownOrderItems = new Map<string, unknown[]>(
-      knownRows
-        .filter((r) => r.raw?.orderItems?.length)
-        .map((r) => [r.external_id, r.raw!.orderItems!]),
-    );
+    // Read every cached line, including incomplete orders. A failed
+    // cache read must not let a thin list erase the last good prices.
+    const knownRows: KnownOrder[] = [];
+    for (let start = 0; ; start += 500) {
+      const { data, error } = await supabaseAdmin
+        .from("bol_readonly_records" as never)
+        .select("external_id,status,amount_cents,occurred_at,items:raw->orderItems")
+        .eq("organization_id", ch.organization_id)
+        .eq("channel_id", channelId)
+        .eq("kind", "order")
+        .order("external_id")
+        .range(start, start + 499);
+      if (error || !data) throw new Error("تعذّرت قراءة بنود الطلبات المحفوظة");
+      knownRows.push(...(data as KnownOrder[]));
+      if (data.length < 500) break;
+    }
+    const knownOrderAmounts = new Map<string, number>();
+    const knownOrderItems = new Map<string, BolOrderItem[]>();
+    const knownDates = new Map<string, string>();
+    const knownOpenIds = new Set<string>();
+    for (const r of knownRows) {
+      if (r.amount_cents != null) knownOrderAmounts.set(r.external_id, r.amount_cents);
+      if (r.items?.length) knownOrderItems.set(r.external_id, r.items);
+      if (r.occurred_at) knownDates.set(r.external_id, r.occurred_at);
+      if (r.status === "OPEN") knownOpenIds.add(r.external_id);
+    }
     const pull = await pullBolMcpReadonly(token, fetch, knownOrderAmounts, {
       full: trigger !== "auto" && trigger !== "cron",
       knownOrderItems,
+      knownDates,
+      knownOpenIds,
     });
+    let ordersComplete = pull.ordersComplete;
+    const savedOrders = new Set<string>();
     const readonlyErrors = [...pull.errors];
 
     // Shop identity (name/rating) via get_retailer_information.
@@ -146,8 +159,15 @@ export async function syncChannelNow(
     // statement timeout live and the whole batch (orders included)
     // was lost. 50-row chunks keep each statement fast; a failed chunk
     // is reported and the rest still land.
-    for (let ci = 0; ci < pull.records.length; ci += 50) {
-      const chunk = pull.records.slice(ci, ci + 50);
+    // Keep an unrelated shipment/invoice conflict out of the last order batch.
+    const batches: (typeof pull.records)[] = [];
+    for (const rows of [
+      pull.records.filter((r) => r.kind === "order"),
+      pull.records.filter((r) => r.kind !== "order"),
+    ]) {
+      for (let i = 0; i < rows.length; i += 50) batches.push(rows.slice(i, i + 50));
+    }
+    for (const chunk of batches) {
       const { data: upserted, error } = await supabaseAdmin
         .from("bol_readonly_records" as never)
         .upsert(
@@ -165,7 +185,17 @@ export async function syncChannelNow(
           { onConflict: "channel_id,kind,external_id" },
         )
         .select("id");
-      if (error) readonlyErrors.push(`bol_readonly_records: ${error.message}`);
+      const orders = chunk.filter((r) => r.kind === "order");
+      if (error || upserted?.length !== chunk.length) {
+        if (orders.length) ordersComplete = false;
+        readonlyErrors.push(
+          orders.length
+            ? "orders: تعذّر حفظ دفعة من الطلبات"
+            : "bol_readonly_records: incomplete save",
+        );
+      } else {
+        for (const r of orders) savedOrders.add(r.externalId);
+      }
       readonlyImported += upserted?.length ?? 0;
     }
 
@@ -173,23 +203,17 @@ export async function syncChannelNow(
     let ordersImported = 0;
     const seller = chan.store_name ?? ch.retailer_name ?? ch.code;
     const orderLines = pull.records
-      .filter((r) => r.kind === "order" && r.status === "OPEN")
-      .flatMap((r) => {
-        const items = (r.raw as { orderItems?: Record<string, unknown>[] }).orderItems ?? [];
-        return items.map((i) => ({
+      .filter((r) => r.kind === "order" && r.status === "OPEN" && savedOrders.has(r.externalId))
+      .flatMap((r) =>
+        openRetailerLines((r.raw["orderItems"] as BolOrderItem[]) ?? []).map((line) => ({
           organization_id: ch.organization_id,
           seller_account: seller,
           bol_order_id: r.externalId,
-          ean:
-            (i["product"] as { ean?: string } | undefined)?.ean ??
-            (i["ean"] as string | undefined) ??
-            null,
-          quantity: Math.max(1, Math.trunc(Number(i["quantity"] ?? 1))),
+          ...line,
           status: "review" as const,
           reason: `bol-mcp ${r.occurredAt ?? ""}`.trim(),
-        }));
-      })
-      .filter((l) => l.ean);
+        })),
+      );
     for (let ci = 0; ci < orderLines.length; ci += 100) {
       const { data: inserted, error } = await supabaseAdmin
         .from("bol_order_imports" as never)
@@ -198,7 +222,10 @@ export async function syncChannelNow(
           ignoreDuplicates: true,
         })
         .select("id");
-      if (error) readonlyErrors.push(`bol_order_imports: ${error.message}`);
+      if (error) {
+        ordersComplete = false;
+        readonlyErrors.push("orders: تعذّر حفظ بنود المراجعة");
+      }
       ordersImported += inserted?.length ?? 0;
     }
 
@@ -352,27 +379,41 @@ export async function syncChannelNow(
     }
 
     const finished = new Date();
-    await supabaseAdmin
+    // Incomplete reads and failed writes cannot move the order timestamp.
+    // Retry partial batches on the normal schedule so enrichment can drain.
+    const status = ordersComplete ? "success" : "error";
+    const reason = ordersComplete ? null : "لم يكتمل تحديث الطلبات. ستُستأنف المزامنة تلقائيًا.";
+    const failures = ordersComplete ? 0 : (chan.sync_failures ?? 0) + 1;
+    const { error: stateError } = await supabaseAdmin
       .from("sales_channels")
       .update({
         status: "connected",
-        sync_status: "success",
-        sync_error: null,
-        sync_failures: 0,
+        sync_status: status,
+        sync_error: reason,
+        sync_failures: failures,
         sync_locked_until: null,
-        last_auto_sync_at: finished.toISOString(),
-        last_sync_at: finished.toISOString(),
-        last_order_sync_at: finished.toISOString(),
+        ...(ordersComplete
+          ? {
+              last_auto_sync_at: finished.toISOString(),
+              last_sync_at: finished.toISOString(),
+              last_order_sync_at: finished.toISOString(),
+            }
+          : {}),
         ...(offersImported > 0 ? { last_product_sync_at: finished.toISOString() } : {}),
         last_sync_message: readonlyErrors.length ? readonlyErrors.join(" | ").slice(0, 500) : null,
-        next_sync_at: nextSyncAfterSuccess(chan, finished).toISOString(),
+        next_sync_at: (!ordersComplete && rateLimited
+          ? nextSyncAfterFailure(failures, finished)
+          : nextSyncAfterSuccess(chan, finished)
+        ).toISOString(),
       } as never)
       .eq("id", channelId);
+    if (stateError) throw new Error("تعذّر تسجيل نتيجة المزامنة");
     if (run)
       await supabaseAdmin
         .from("channel_sync_runs" as never)
         .update({
-          status: "success",
+          status,
+          message: reason,
           offers_imported: offersImported,
           orders_imported: ordersImported,
           finished_at: finished.toISOString(),
@@ -380,7 +421,8 @@ export async function syncChannelNow(
         .eq("id", (run as { id: string }).id);
     return {
       channelId,
-      ok: true,
+      ok: ordersComplete,
+      ...(reason ? { error: reason } : {}),
       offersImported,
       imagesImported,
       ordersImported,

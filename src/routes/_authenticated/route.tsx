@@ -114,26 +114,39 @@ function Shell() {
   return (
     <div className="flex min-h-screen flex-col md:flex-row">
       {me?.role ? <AutoSyncScheduler /> : null}
-      <aside className="hidden w-56 shrink-0 flex-col bg-sidebar text-sidebar-foreground md:flex">
-        <div className="border-b border-sidebar-border px-4 py-5">
-          <div className="text-base font-semibold text-sidebar-accent-foreground">QNAN</div>
-          <div className="text-xs">إدارة المخزون</div>
+      <aside className="hidden w-60 shrink-0 flex-col bg-[#00175f] text-white md:flex">
+        <div className="px-4 py-6 text-center">
+          <div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl border border-blue-300/50 text-3xl">
+            ⬡
+          </div>
+          <div className="mt-2 text-3xl font-extrabold">منصتي</div>
+          <div className="text-xs text-blue-200">لوحة إدارة المنتجات</div>
         </div>
         <nav className="flex-1 space-y-1 p-2 text-[15px]">
           {NAV.map(({ to, label, Icon }) => (
             <Link
               key={to}
               to={to}
-              className="flex items-center gap-3 rounded-md px-3 py-2 hover:bg-sidebar-accent"
+              className="flex items-center gap-3 rounded-xl px-4 py-3 font-semibold text-blue-50 hover:bg-white/10"
               activeProps={{
-                className: "bg-sidebar-accent text-sidebar-accent-foreground font-medium",
+                className: "bg-blue-600 text-white font-bold shadow",
               }}
             >
               <Icon className="h-4 w-4" /> {label}
             </Link>
           ))}
         </nav>
-        <div className="border-t border-sidebar-border p-3 text-xs">
+        <div className="mx-3 mb-3 rounded-2xl border border-blue-300/40 bg-white/5 p-4 text-center text-sm">
+          <div className="font-bold">تحتاج مساعدة؟</div>
+          <div className="mt-1 text-blue-200">تواصل مع الدعم الفني</div>
+          <Link
+            to="/chat"
+            className="mt-3 block rounded-lg border border-blue-300 px-3 py-2 font-bold"
+          >
+            الدعم
+          </Link>
+        </div>
+        <div className="border-t border-white/10 p-3 text-xs">
           <div className="truncate" dir="ltr">
             {me?.email}
           </div>

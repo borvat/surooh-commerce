@@ -40,3 +40,40 @@ describe("home bol orders", () => {
     expect(s.bestToday).toEqual([]);
   });
 });
+
+import { bolOrderAmountCents } from "../src/lib/bol-order-items";
+
+describe("bol order amount from detail items", () => {
+  test("unitPrice × quantity, totalPrice preferred, cancelled excluded", () => {
+    expect(
+      bolOrderAmountCents([
+        { quantity: 2, unitPrice: 9.99 },
+        { quantity: 1, unitPrice: 50, totalPrice: 49.5 },
+        { quantity: 3, quantityCancelled: 3, unitPrice: 10 },
+      ]),
+    ).toBe(1998 + 4950);
+  });
+  test("list payload without prices = null, home sales fall back to raw", () => {
+    expect(bolOrderAmountCents([{ quantity: 1 }])).toBeNull();
+    const s = bolHomeStats(
+      [
+        {
+          status: "OPEN",
+          amount_cents: null,
+          occurred_at: "2026-12-20T07:00:00",
+          raw: {
+            orderItems: [{ quantity: 2, unitPrice: 12.5, product: { ean: "999", title: "منتج" } }],
+          },
+        },
+      ],
+      now,
+    );
+    expect(s.todaySalesCents).toBe(2500);
+    expect(s.bestToday[0]).toMatchObject({
+      ean: "999",
+      title: "منتج",
+      quantity: 2,
+      amountCents: 2500,
+    });
+  });
+});

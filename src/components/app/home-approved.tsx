@@ -33,6 +33,10 @@ export type HomeData = {
   inProgress: string;
   sales: string;
   salesDelta: string;
+  salesFoot: string;
+  salesPositive: boolean;
+  hasAlerts: boolean;
+  shortcutSubs: string[];
   profit: string;
   profitDelta: string;
   profitMargin: string;
@@ -437,17 +441,19 @@ export function HomeApproved({ data: raw }: { data: HomeData }) {
             >
               <span style={{ position: "relative" }}>
                 <Bell size={27} color="#2563eb" />
-                <i
-                  style={{
-                    position: "absolute",
-                    top: -2,
-                    left: -1,
-                    width: 9,
-                    height: 9,
-                    borderRadius: "50%",
-                    background: "#ef4444",
-                  }}
-                />
+                {data.hasAlerts && (
+                  <i
+                    style={{
+                      position: "absolute",
+                      top: -2,
+                      left: -1,
+                      width: 9,
+                      height: 9,
+                      borderRadius: "50%",
+                      background: "#ef4444",
+                    }}
+                  />
+                )}
               </span>
               <CircleHelp size={27} color="#2563eb" />
             </div>
@@ -519,11 +525,11 @@ export function HomeApproved({ data: raw }: { data: HomeData }) {
                 label="مبيعات اليوم"
                 value={data.sales}
                 delta={data.salesDelta}
-                foot=""
+                foot={data.salesFoot}
                 Icon={Banknote}
                 bg="#dcfce7"
                 fg="#16a34a"
-                spark={data.sales !== "0 €"}
+                spark={data.salesPositive}
               />
               <Kpi
                 label="الربح اليوم"
@@ -1099,7 +1105,7 @@ export function HomeApproved({ data: raw }: { data: HomeData }) {
                   marginTop: 14,
                 }}
               >
-                {SHORTCUTS.map(({ to, label, sub, Icon, bg, fg }) => (
+                {SHORTCUTS.map(({ to, label, sub, Icon, bg, fg }, si) => (
                   <Link
                     key={label}
                     to={to}
@@ -1136,7 +1142,7 @@ export function HomeApproved({ data: raw }: { data: HomeData }) {
                         lineHeight: 1.5,
                       }}
                     >
-                      {sub}
+                      {data.shortcutSubs[si] ?? sub}
                     </div>
                     <ChevronLeft
                       size={20}

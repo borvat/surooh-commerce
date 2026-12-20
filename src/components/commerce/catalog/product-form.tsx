@@ -37,6 +37,11 @@ export function ProductForm({
     allowed("التجار"),
   );
   const org = m?.organization_id ?? me!.orgId;
+  const places = useSource(
+    "locations",
+    () => supabase.from("warehouse_locations").select("*").order("code").order("id"),
+    allowed("المستودع"),
+  );
   const companies = suppliers.data?.filter((s) => s.organization_id === org);
   const bundle = m?.kind === "composite";
   const noLink = m && m.on_hand === 0 && (!m.supplier_id || m.purchase_price_cents == null);
@@ -80,7 +85,7 @@ export function ProductForm({
           }),
         );
         close();
-        if (id && !m) f.update({ item: id }, false);
+        if (id && !m) f.update({ item: id, new: "" }, false);
       },
       m ? "تم حفظ بطاقة المنتج" : "تم إنشاء الأم والعرض الفرعي",
     );
@@ -196,12 +201,39 @@ export function ProductForm({
                 name="base_price_cents"
                 defaultValue={moneyInput(m?.base_price_cents)}
               />
-              <Input
-                label="موقع التخزين"
-                name="warehouse_location"
-                disabled={locked}
-                defaultValue={m?.warehouse_location ?? ""}
-              />
+              {m ? (
+                <div className="field">
+                  <span>موقع التخزين</span>
+                  <input
+                    type="hidden"
+                    name="warehouse_location"
+                    value={m.warehouse_location ?? ""}
+                  />
+                  {allowed("المستودع") && m.organization_id === me?.orgId ? (
+                    <Jump
+                      className="control secondary"
+                      href={"/warehouse?section=move&item=" + m.id}
+                    >
+                      {m.warehouse_location ?? "اختيار موقع"}
+                    </Jump>
+                  ) : (
+                    <span className="entry">{m.warehouse_location ?? "—"}</span>
+                  )}
+                </div>
+              ) : (
+                <Field label="موقع التخزين">
+                  <select name="warehouse_location">
+                    <option value="">دون موقع</option>
+                    {places.data
+                      ?.filter((p) => p.organization_id === org && p.active)
+                      .map((p) => (
+                        <option key={p.id} value={p.code}>
+                          {p.code} · {p.name}
+                        </option>
+                      ))}
+                  </select>
+                </Field>
+              )}
               <Input label="اللون" name="color" disabled={locked} defaultValue={m?.color ?? ""} />
               <Input
                 label="الوزن (كغ)"

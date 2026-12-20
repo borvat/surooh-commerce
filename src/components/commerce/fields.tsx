@@ -1,4 +1,4 @@
-import type { ReactNode, InputHTMLAttributes } from "react";
+import type { ReactNode, ComponentPropsWithRef } from "react";
 import { useId } from "react";
 import { ImagePlus, Check, SquarePen } from "lucide-react";
 import { toast } from "sonner";
@@ -28,7 +28,7 @@ export function Input({
   wide,
   hint,
   ...props
-}: InputHTMLAttributes<HTMLInputElement> & { label: string; wide?: boolean; hint?: ReactNode }) {
+}: ComponentPropsWithRef<"input"> & { label: string; wide?: boolean; hint?: ReactNode }) {
   return (
     <Field label={label} wide={wide ?? false} hint={hint}>
       <input {...props} />

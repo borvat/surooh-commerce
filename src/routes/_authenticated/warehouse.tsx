@@ -75,18 +75,26 @@ async function listRows(table: string, order = "created_at"): Promise<Row[]> {
   return data ?? [];
 }
 
+import { Stockroom } from "@/components/commerce/stockroom";
+import { useFilters } from "@/lib/commerce-ui";
+import { Jump } from "@/components/commerce/kit";
 export const Route = createFileRoute("/_authenticated/warehouse")({
-  head: () => ({
-    meta: [
-      { title: "Magazijn · BORVAT" },
-      {
-        name: "description",
-        content: "BORVAT magazijn: locaties, ontvangst, picken, inpakken, verzending en retouren.",
-      },
-    ],
-  }),
-  component: WarehousePage,
+  head: () => ({ meta: [{ title: "المستودع · سروح كومرسي" }] }),
+  component: WarehouseRoute,
 });
+function WarehouseRoute() {
+  const { get } = useFilters();
+  return get("section") === "components" ? (
+    <>
+      <Jump href="/warehouse" className="control secondary">
+        العودة إلى المستودع
+      </Jump>
+      <WarehousePage />
+    </>
+  ) : (
+    <Stockroom />
+  );
+}
 
 function useRows(table: string) {
   return useQuery({ queryKey: ["warehouse", table], queryFn: () => listRows(table) });
@@ -245,7 +253,9 @@ function WarehousePage() {
           <TabsTrigger value="verzending">Verzending</TabsTrigger>
           <TabsTrigger value="retouren">Retouren</TabsTrigger>
           <TabsTrigger value="inkoop">Inkoopadvies</TabsTrigger>
-          <TabsTrigger value="count">جرد وباركود</TabsTrigger>
+          <Jump href="/warehouse?section=count" className="control secondary">
+            جرد وباركود
+          </Jump>
         </TabsList>
 
         <TabsContent value="locaties">
@@ -327,84 +337,7 @@ function WarehousePage() {
             ontbrekende kosten blijven zichtbaar als ontbrekend, nooit geschat.
           </p>
         </TabsContent>
-        <TabsContent value="count">
-          <CountStation />
-        </TabsContent>
       </Tabs>
     </Page>
-  );
-}
-
-function CountStation() {
-  const [barcode, setBarcode] = useState("");
-  const [location, setLocation] = useState("");
-  const [qty, setQty] = useState("");
-  const counts = useRows("warehouse_counts");
-  const mothers = useRows("mother_products");
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    const client = supabase as unknown as {
-      rpc: (n: string) => Promise<{ data: string | null }>;
-      from: (t: string) => {
-        insert: (v: unknown) => Promise<{ error: { message: string } | null }>;
-        update: (v: unknown) => { eq: (c: string, v: string) => Promise<unknown> };
-      };
-    };
-    const { data: orgId } = await client.rpc("current_org_id");
-    const mother = (mothers.data ?? []).find(
-      (m) => m.sku === barcode || m.platform_code === barcode,
-    );
-    const { error } = await client.from("warehouse_counts").insert({
-      organization_id: orgId,
-      mother_id: mother?.id ?? null,
-      barcode,
-      location_code: location,
-      counted_qty: Number(qty || 0),
-      system_qty: mother?.on_hand ?? null,
-    });
-    if (error) toast.error(error.message);
-    else {
-      toast.success(
-        mother && Number(qty) !== Number(mother.on_hand ?? 0)
-          ? "تنبيه: فرق جرد عن كمية الأمية"
-          : "سُجل الجرد",
-      );
-      if (mother?.id && location)
-        await client
-          .from("mother_products")
-          .update({ warehouse_location: location })
-          .eq("id", mother.id);
-      counts.refetch();
-    }
-  }
-  return (
-    <Card>
-      <form onSubmit={submit} className="mb-4 grid gap-2 sm:grid-cols-4">
-        <Input
-          placeholder="امسح باركود / SKU / رقم أمية"
-          value={barcode}
-          onChange={(e) => setBarcode(e.target.value)}
-          autoFocus
-        />
-        <Input
-          placeholder="الموقع الجديد/الحالي"
-          value={location}
-          onChange={(e) => setLocation(e.target.value)}
-        />
-        <Input
-          type="number"
-          placeholder="الكمية المعدودة"
-          value={qty}
-          onChange={(e) => setQty(e.target.value)}
-        />
-        <Button type="submit">تسجيل جرد/نقل موقع</Button>
-      </form>
-      <SectionTable
-        head={["باركود", "موقع", "معدود", "نظام", "فرق"]}
-        rows={counts.data}
-        cells={(r) => [r.barcode, r.location_code, r.counted_qty, r.system_qty, r.variance]}
-        empty="لا جرد مسجل بعد"
-      />
-    </Card>
   );
 }

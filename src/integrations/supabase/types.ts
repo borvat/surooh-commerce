@@ -1933,6 +1933,7 @@ export type Database = {
           supplier_reference: string | null;
           updated_at: string;
           warehouse_location: string | null;
+          warehouse_location_id: string | null;
           weight_grams: number | null;
           mother_available: number | null;
         };
@@ -1972,6 +1973,7 @@ export type Database = {
           supplier_reference?: string | null;
           updated_at?: string;
           warehouse_location?: string | null;
+          warehouse_location_id?: string | null;
           weight_grams?: number | null;
         };
         Update: {
@@ -2009,6 +2011,7 @@ export type Database = {
           supplier_reference?: string | null;
           updated_at?: string;
           warehouse_location?: string | null;
+          warehouse_location_id?: string | null;
           weight_grams?: number | null;
         };
         Relationships: [
@@ -2045,6 +2048,13 @@ export type Database = {
             columns: ["supplier_id"];
             isOneToOne: false;
             referencedRelation: "suppliers";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "mother_products_warehouse_location_id_fkey";
+            columns: ["warehouse_location_id"];
+            isOneToOne: false;
+            referencedRelation: "warehouse_locations";
             referencedColumns: ["id"];
           },
         ];
@@ -5176,6 +5186,11 @@ export type Database = {
           location_code: string | null;
           mother_id: string | null;
           organization_id: string;
+          reason: string | null;
+          reviewed_at: string | null;
+          reviewed_by: string | null;
+          state: string;
+          stock_version: string | null;
           system_qty: number | null;
           variance: number | null;
         };
@@ -5189,6 +5204,11 @@ export type Database = {
           location_code?: string | null;
           mother_id?: string | null;
           organization_id: string;
+          reason?: string | null;
+          reviewed_at?: string | null;
+          reviewed_by?: string | null;
+          state?: string;
+          stock_version?: string | null;
           system_qty?: number | null;
           variance?: never;
         };
@@ -5201,6 +5221,11 @@ export type Database = {
           location_code?: string | null;
           mother_id?: string | null;
           organization_id?: string;
+          reason?: string | null;
+          reviewed_at?: string | null;
+          reviewed_by?: string | null;
+          state?: string;
+          stock_version?: string | null;
           system_qty?: number | null;
           variance?: never;
         };
@@ -5226,41 +5251,50 @@ export type Database = {
           active: boolean;
           barcode: string | null;
           code: string;
+          cold: boolean;
           created_at: string;
           id: string;
           kind: Database["public"]["Enums"]["location_kind"];
           name: string | null;
           organization_id: string;
           parent_id: string | null;
+          rack: string | null;
           updated_at: string;
           warehouse_id: string;
+          zone: string | null;
         };
         ComputedFields: never;
         Insert: {
           active?: boolean;
           barcode?: string | null;
           code: string;
+          cold?: boolean;
           created_at?: string;
           id?: string;
           kind?: Database["public"]["Enums"]["location_kind"];
           name?: string | null;
           organization_id: string;
           parent_id?: string | null;
+          rack?: string | null;
           updated_at?: string;
           warehouse_id: string;
+          zone?: string | null;
         };
         Update: {
           active?: boolean;
           barcode?: string | null;
           code?: string;
+          cold?: boolean;
           created_at?: string;
           id?: string;
           kind?: Database["public"]["Enums"]["location_kind"];
           name?: string | null;
           organization_id?: string;
           parent_id?: string | null;
+          rack?: string | null;
           updated_at?: string;
           warehouse_id?: string;
+          zone?: string | null;
         };
         Relationships: [
           {
@@ -5790,6 +5824,10 @@ export type Database = {
           _request?: string;
         };
         Returns: undefined;
+      };
+      inventory_action: {
+        Args: { _data: Json; _event: string; _org: string };
+        Returns: string;
       };
       is_org_member: { Args: { _org: string }; Returns: boolean };
       merge_product_records: {

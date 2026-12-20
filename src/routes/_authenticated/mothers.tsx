@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
+import { usePermissions } from "@/lib/auth";
 import { useMarket } from "@/lib/commerce-queries";
 import { useFilters } from "@/lib/commerce-ui";
 import { catalogView, type CatalogDialog } from "@/lib/catalog-view";
@@ -19,7 +20,14 @@ function MothersPage() {
   const filters = useFilters();
   const item = filters.get("item");
   const current = view.byId.get(item);
-  const [dialog, open] = useState<CatalogDialog | null>(null);
+  const { canEdit } = usePermissions();
+  const [selected, set] = useState<CatalogDialog | null>(null);
+  const dialog: CatalogDialog | null =
+    selected ?? (canEdit && !item && filters.get("new") === "1" ? { action: "create" } : null);
+  function open(value: CatalogDialog | null) {
+    set(value);
+    if (filters.get("new")) filters.update({ new: "" });
+  }
   const salesReady = !!(
     market.channels.data &&
     market.records.data &&

@@ -20,6 +20,11 @@ begin
     'warehouse_counts','warehouse_locations','warehouses']) t
   where not has_table_privilege('authenticated','public.'||t,'select');
   assert missing is null, 'Missing RLS-protected read grants: ' || missing;
+  assert not has_schema_privilege('anon','commerce_private','usage');
+  assert not exists (select from pg_class where relnamespace='public'::regnamespace and relkind='v'
+      and not coalesce(reloptions @> array['security_invoker=true'],false)), 'View must run as caller';
+  assert not exists (select from pg_proc where pronamespace='commerce_private'::regnamespace
+      and has_function_privilege('anon',oid,'execute')), 'Anonymous projection access';
   assert not has_table_privilege('authenticated','public.channel_credentials','select');
   assert not has_table_privilege('authenticated','public.bol_readonly_records','insert,update,delete');
   assert has_table_privilege('service_role','public.channel_credentials','select');

@@ -244,6 +244,8 @@ export async function pullBolMcpReadonly(
           ? [...(opts.knownOpenIds ?? [])].filter((id) => !seen.has(id))
           : [];
         const known = (id: string) => (opts.knownOrderItems?.get(id) ?? []) as BolOrderItem[];
+        // A stored order total is not evidence that the unit amounts
+        // survived an earlier list-only refresh. Repair those lines too.
         const need = unique.filter(
           (o) =>
             bolOrderAmountCents(mergeOrderItems(known(o.orderId), o.orderItems ?? [], false)) ==
@@ -281,7 +283,7 @@ export async function pullBolMcpReadonly(
           );
         }
         for (const o of unique) {
-          const id = o.orderId;
+          const id = String(o.orderId);
           const detail = detailed.get(id);
           // Fresh detail wins. Keep historical unit prices/title only for
           // matching lines; cancelled and shipped quantities stay current.
@@ -294,11 +296,7 @@ export async function pullBolMcpReadonly(
           if (!openComplete && opts.knownOpenIds?.has(id) && !detail && !open.has(id)) continue;
           const raw = { ...opts.knownHeaders?.get(id), ...o, ...detail, orderItems: items };
           const amount = bolOrderAmountCents(items);
-          if (
-            amount == null &&
-            !knownOrderAmounts.has(id) &&
-            !errors.some((e) => e.startsWith("orders: "))
-          )
+          if (amount == null && !errors.some((e) => e.startsWith("orders: ")))
             errors.push("orders: مبالغ بعض البنود غير مثبتة");
           const status = orderState(items);
           records.push({

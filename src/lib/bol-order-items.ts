@@ -104,6 +104,12 @@ export function mergeOrderItems(old: BolOrderItem[], fresh: BolOrderItem[], keep
       offer: { ...base.offer, ...item.offer },
       fulfilment: { ...base.fulfilment, ...item.fulfilment },
     };
+    // Thin lists may explicitly omit nullable detail fields on refresh.
+    // Keep details only for the same identified line.
+    for (const field of ["unitPrice", "totalPrice", "commission"] as const) {
+      if (item[field] == null && base[field] != null) joined[field] = base[field];
+    }
+    if (!item.product?.title && base.product?.title) joined.product.title = base.product.title;
     if (
       ((item.quantity != null && base.quantity !== item.quantity) ||
         (item.unitPrice != null && base.unitPrice !== item.unitPrice)) &&

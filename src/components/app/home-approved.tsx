@@ -294,6 +294,8 @@ export function HomeApproved() {
   const stockReady = !!(products && market.mothers.data && market.offers.data && market.parts.data);
   const detailsReady = ready && market.lines.data && market.orders.data;
   const profitReady = detailsReady && stockReady && !!market.prices.data;
+  const hasUnpricedLines =
+    finance && detailsReady && today.some((o) => o.lines.some((l) => l.amount == null));
   const groups: {
     id: "review" | "zero" | "reorder";
     icon: LucideIcon;
@@ -528,7 +530,11 @@ export function HomeApproved() {
                 <Flame size={28} color="#f3881d" fill="#ffefdb" />
                 <div>
                   <h2>الأكثر مبيعًا اليوم</h2>
-                  <p className="muted">حسب الكمية المباعة</p>
+                  <p className="muted">
+                    {hasUnpricedLines
+                      ? "حسب الكمية · أسعار بعض البنود غير مثبتة"
+                      : "حسب الكمية المباعة"}
+                  </p>
                 </div>
               </div>
               <Jump href={links.best} className="text-btn controls">

@@ -101,3 +101,56 @@ describe("read-only synchronisation", () => {
     ).toBeNull();
   });
 });
+
+test("stored order totals do not mask missing lines, and a later thin page cannot erase the repaired detail", async () => {
+  const entry = {
+    orderId: "history",
+    orderPlacedDateTime: "2026-03-05T07:00:00Z",
+    orderItems: [{ orderItemId: "item", ean: "example", quantity: 2, fulfilmentMethod: "FBR" }],
+  };
+  let detailedCalls = 0;
+  const read = async (raw: string) => {
+    const u = new URL(String(raw));
+    if (u.pathname === "/retailer/orders")
+      return Response.json({ orders: u.searchParams.get("status") === "SHIPPED" ? [] : [entry] });
+    if (u.pathname === "/retailer/orders/history") {
+      detailedCalls++;
+      return Response.json({
+        ...entry,
+        orderItems: [
+          {
+            ...entry.orderItems[0],
+            product: { ean: "example", title: "Restored" },
+            unitPrice: 13.41,
+          },
+        ],
+      });
+    }
+    if (u.pathname === "/retailer/retailers/current") return Response.json({ retailerId: 1 });
+    return Response.json({ returns: [], shipments: [] });
+  };
+  const headers = new Map([["history", 2682]]);
+  const first = await pullBolMcpReadonly("test", read as never, headers, {
+    full: false,
+    knownOrderItems: new Map([["history", entry.orderItems]]),
+    now: new Date("2026-03-05T12:04Z"),
+  });
+  expect(first.errors).toEqual([]);
+  expect(detailedCalls).toBe(1);
+  const items = first.records[0]!.raw["orderItems"] as unknown[];
+  const second = await pullBolMcpReadonly("test", read as never, headers, {
+    full: false,
+    knownOrderItems: new Map([["history", items]]),
+    now: new Date("2026-03-05T12:05Z"),
+  });
+  expect(detailedCalls).toBe(1);
+  expect(second.records[0]?.amountCents).toBe(2682);
+  expect(second.records[0]?.raw["orderItems"]).toMatchObject([
+    { unitPrice: 13.41, product: { title: "Restored" } },
+  ]);
+  const merged = mergeOrderItems(items as never, [
+    { orderItemId: "item", unitPrice: null as never, product: { title: null as never } },
+  ]);
+  expect(merged[0]?.product?.title).toBe("Restored");
+  expect(merged[0]?.unitPrice).toBe(13.41);
+});

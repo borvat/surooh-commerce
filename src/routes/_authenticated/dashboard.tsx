@@ -24,14 +24,29 @@ export const Route = createFileRoute("/_authenticated/dashboard")({
  */
 async function fetchAll(build: () => Row): Promise<Row[]> {
   const out: Row[] = [];
-  for (let from = 0; ; from += 1000) {
-    const { data, error } = await build().range(from, from + 999);
+  // 500-row pages: 1000-row select("*") pages under a sync writing at
+  // the same time hit statement timeout and home fell back to zeros.
+  for (let from = 0; ; from += 500) {
+    const { data, error } = await build().range(from, from + 499);
     if (error) throw new Error(error.message);
     out.push(...(data ?? []));
-    if (!data || data.length < 1000) break;
+    if (!data || data.length < 500) break;
   }
   return out;
 }
+
+// Last good rows per source: a failed/partial refetch (sync writing,
+// statement timeout) must never zero home — keep showing the last
+// real numbers until a fresh read succeeds. Sam 2026-12-20: home
+// showed 0 open / 0 today while 122 real orders sat in the records.
+const lastGood = new Map<string, Row[]>();
+const safe = (key: string, p: Promise<Row[]>) =>
+  p
+    .then((rows) => {
+      if (rows.length) lastGood.set(key, rows);
+      return rows.length ? rows : (lastGood.get(key) ?? rows);
+    })
+    .catch(() => lastGood.get(key) ?? ([] as Row[]));
 
 async function loadHome() {
   // Home reads every real source, each isolated: one failing table or
@@ -41,17 +56,24 @@ async function loadHome() {
   // general admin sees IBBO and QNAN together in one program while a
   // dedicated supervisor sees only his company. Filtering by
   // current_org_id() hid records stored under the channel's org.
-  const safe = (p: Promise<Row[]>) => p.catch(() => [] as Row[]);
   const [orders, lines, mothers, bolOrders, children, channels, traders, invoices, bolKinds] =
     await Promise.all([
       safe(
+        "orders",
         fetchAll(() =>
           db.from("order_workflow").select("*").order("created_at", { ascending: false }),
         ),
       ),
-      safe(fetchAll(() => db.from("order_workflow_lines").select("*"))),
-      safe(fetchAll(() => db.from("mother_products").select("*"))),
       safe(
+        "lines",
+        fetchAll(() => db.from("order_workflow_lines").select("*")),
+      ),
+      safe(
+        "mothers",
+        fetchAll(() => db.from("mother_products").select("*")),
+      ),
+      safe(
+        "bolOrders",
         fetchAll(() =>
           db
             .from("bol_readonly_records")
@@ -60,11 +82,26 @@ async function loadHome() {
             .order("occurred_at", { ascending: false, nullsFirst: false }),
         ),
       ) as Promise<BolOrderRecord[]>,
-      safe(fetchAll(() => db.from("mother_child_offers").select("*"))),
-      safe(fetchAll(() => db.from("sales_channels").select("*"))),
-      safe(fetchAll(() => db.from("suppliers").select("id,name"))),
-      safe(fetchAll(() => db.from("vat_invoices").select("id,total_cents,created_at"))),
-      safe(fetchAll(() => db.from("bol_readonly_records").select("kind,status"))),
+      safe(
+        "children",
+        fetchAll(() => db.from("mother_child_offers").select("*")),
+      ),
+      safe(
+        "channels",
+        fetchAll(() => db.from("sales_channels").select("*")),
+      ),
+      safe(
+        "traders",
+        fetchAll(() => db.from("suppliers").select("id,name")),
+      ),
+      safe(
+        "invoices",
+        fetchAll(() => db.from("vat_invoices").select("id,total_cents,created_at")),
+      ),
+      safe(
+        "bolKinds",
+        fetchAll(() => db.from("bol_readonly_records").select("kind,status")),
+      ),
     ]);
   return { orders, lines, mothers, bolOrders, children, channels, traders, invoices, bolKinds };
 }
@@ -76,7 +113,12 @@ const BARS = ["#f97316", "#2563eb", "#0d9488", "#22c55e", "#7c3aed"];
 
 function HomePage() {
   const { data: me } = useMe();
-  const q = useQuery({ queryKey: ["home-approved"], queryFn: loadHome, refetchInterval: 60_000 });
+  const q = useQuery({
+    queryKey: ["home-approved"],
+    queryFn: loadHome,
+    refetchInterval: 60_000,
+    placeholderData: (prev) => prev,
+  });
   const orders = q.data?.orders ?? [];
   const lines = q.data?.lines ?? [];
   const mothers = q.data?.mothers ?? [];

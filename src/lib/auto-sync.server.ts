@@ -107,7 +107,9 @@ export async function syncChannelNow(
         r.amount_cents,
       ]),
     );
-    const pull = await pullBolMcpReadonly(token, fetch, knownOrderAmounts);
+    const pull = await pullBolMcpReadonly(token, fetch, knownOrderAmounts, {
+      full: trigger !== "auto" && trigger !== "cron",
+    });
     const readonlyErrors = [...pull.errors];
 
     // Shop identity (name/rating) via get_retailer_information.
@@ -127,11 +129,16 @@ export async function syncChannelNow(
     // Orders/shipments/returns/invoices -> bol_readonly_records (home and
     // orders page read these; order detail carries value + best-sellers).
     let readonlyImported = 0;
-    if (pull.records.length) {
+    // Small chunks: one upsert of ~700 raw-json records hit Postgres
+    // statement timeout live and the whole batch (orders included)
+    // was lost. 50-row chunks keep each statement fast; a failed chunk
+    // is reported and the rest still land.
+    for (let ci = 0; ci < pull.records.length; ci += 50) {
+      const chunk = pull.records.slice(ci, ci + 50);
       const { data: upserted, error } = await supabaseAdmin
         .from("bol_readonly_records" as never)
         .upsert(
-          pull.records.map((r) => ({
+          chunk.map((r) => ({
             organization_id: ch.organization_id,
             channel_id: channelId,
             kind: r.kind,
@@ -146,7 +153,7 @@ export async function syncChannelNow(
         )
         .select("id");
       if (error) readonlyErrors.push(`bol_readonly_records: ${error.message}`);
-      readonlyImported = upserted?.length ?? 0;
+      readonlyImported += upserted?.length ?? 0;
     }
 
     // Open orders -> order-import ledger (idempotent per order+EAN).
@@ -170,15 +177,16 @@ export async function syncChannelNow(
         }));
       })
       .filter((l) => l.ean);
-    if (orderLines.length) {
-      const { data: inserted } = await supabaseAdmin
+    for (let ci = 0; ci < orderLines.length; ci += 100) {
+      const { data: inserted, error } = await supabaseAdmin
         .from("bol_order_imports" as never)
-        .upsert(orderLines as never, {
+        .upsert(orderLines.slice(ci, ci + 100) as never, {
           onConflict: "organization_id,seller_account,bol_order_id,ean",
           ignoreDuplicates: true,
         })
         .select("id");
-      ordersImported = inserted?.length ?? 0;
+      if (error) readonlyErrors.push(`bol_order_imports: ${error.message}`);
+      ordersImported += inserted?.length ?? 0;
     }
 
     // Products/stock/prices/photos via get_offer + get_product_assets,
@@ -211,19 +219,23 @@ export async function syncChannelNow(
       bol_product_id: string | null;
     };
     let listings: ListingRow[] = [];
-    if (noPhotoIds.length) {
+    // bol already rate-limited this run: do not pile the offer/photo
+    // phase on top; next minute retries with a clean budget.
+    const rateLimited = readonlyErrors.some((e) => e.includes("[429]"));
+    if (rateLimited) readonlyErrors.push("offers phase skipped: bol 429 this run");
+    if (!rateLimited && noPhotoIds.length) {
       const { data } = await supabaseAdmin
         .from("channel_listings")
         .select(listingCols)
         .eq("channel_id", channelId)
         .eq("active", true)
         .not("external_offer_id", "is", null)
-        .in("product_id", noPhotoIds)
+        .in("product_id", noPhotoIds.slice(0, 500))
         .order("enriched_at", { ascending: true, nullsFirst: true })
-        .limit(200);
+        .limit(50);
       listings = (data ?? []) as ListingRow[];
     }
-    if (listings.length < 200) {
+    if (!rateLimited && listings.length < 50) {
       const { data } = await supabaseAdmin
         .from("channel_listings")
         .select(listingCols)
@@ -231,12 +243,12 @@ export async function syncChannelNow(
         .eq("active", true)
         .not("external_offer_id", "is", null)
         .order("enriched_at", { ascending: true, nullsFirst: true })
-        .limit(200);
+        .limit(50);
       const seen = new Set(listings.map((l) => l.external_offer_id));
       listings = [
         ...listings,
         ...((data ?? []) as ListingRow[]).filter((l) => !seen.has(l.external_offer_id)),
-      ].slice(0, 200);
+      ].slice(0, 50);
     }
     if (listings.length) {
       const { pickBolPrimaryImageUrl } = await import("./bol-mcp");
@@ -275,9 +287,9 @@ export async function syncChannelNow(
         return bpidByEan.get(ean)!;
       };
       const payload: Record<string, unknown>[] = [];
-      for (let i = 0; i < listings.length; i += 5) {
+      for (let i = 0; i < listings.length; i += 2) {
         await Promise.all(
-          listings.slice(i, i + 5).map(async (l) => {
+          listings.slice(i, i + 2).map(async (l) => {
             const offerId = l.external_offer_id!;
             try {
               // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -291,12 +303,8 @@ export async function syncChannelNow(
                 .filter(Boolean);
               const ean: string | null = o.ean ?? l.external_ean ?? null;
               const needsPhoto = !!l.product_id && noPhoto.has(l.product_id);
-              const [imageUrl, bolProductId] = ean
-                ? await Promise.all([
-                    needsPhoto ? fetchImage(ean) : Promise.resolve(null),
-                    l.bol_product_id ? Promise.resolve(null) : fetchBpid(ean),
-                  ])
-                : [null, null];
+              const imageUrl = ean && needsPhoto ? await fetchImage(ean) : null;
+              const bolProductId = ean && !l.bol_product_id ? await fetchBpid(ean) : null;
               if (imageUrl) imagesImported++;
               payload.push({
                 offerId: o.offerId ?? offerId,
@@ -319,13 +327,14 @@ export async function syncChannelNow(
           }),
         );
       }
-      if (payload.length) {
+      for (let ci = 0; ci < payload.length; ci += 25) {
+        const chunk = payload.slice(ci, ci + 25);
         const { error } = await supabaseAdmin.rpc("apply_bol_enrichment", {
           _channel_id: channelId,
-          _rows: payload as never,
+          _rows: chunk as never,
         });
         if (error) readonlyErrors.push(`apply_bol_enrichment: ${error.message}`);
-        else offersImported = payload.length;
+        else offersImported += chunk.length;
       }
     }
 

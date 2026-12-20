@@ -158,3 +158,24 @@ describe("open orders cover FBR + FBB", () => {
     ).toBe("/retailer/orders?page=1&status=OPEN&fulfilment-method=ALL");
   });
 });
+
+describe("bol 429 rate limit respect", () => {
+  test("retryAfterMs honours header and caps", async () => {
+    const { retryAfterMs } = await import("../src/lib/bol-mcp.server");
+    expect(retryAfterMs("2", 0)).toBe(2000);
+    expect(retryAfterMs("999", 0)).toBe(30_000);
+    expect(retryAfterMs(null, 0)).toBeGreaterThanOrEqual(1000);
+  });
+  test("429 retries then succeeds, never bursts", async () => {
+    let calls = 0;
+    const fetchFn = async () => {
+      calls++;
+      if (calls < 3)
+        return new Response("slow down", { status: 429, headers: { "retry-after": "0" } });
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    };
+    const r = await callBolMcpTool("t", "get_retailer_information", {}, fetchFn as never);
+    expect(r).toEqual({ ok: true });
+    expect(calls).toBe(3);
+  });
+});

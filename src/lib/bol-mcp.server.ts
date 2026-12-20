@@ -12,7 +12,45 @@ const V10_JSON = "application/vnd.retailer.v10+json";
 
 export type BolMcpFetch = typeof fetch;
 
-/** Call one internal bol MCP read tool. Write tools throw before fetch. */
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Retry-After header (seconds or HTTP date) -> ms, capped at 30s. */
+export function retryAfterMs(header: string | null, attempt: number): number {
+  const cap = 30_000;
+  if (header) {
+    const secs = Number(header);
+    if (Number.isFinite(secs)) return Math.min(cap, Math.max(0, secs * 1000));
+    const at = Date.parse(header);
+    if (!Number.isNaN(at)) return Math.min(cap, Math.max(0, at - Date.now()));
+  }
+  // Exponential backoff with jitter when bol sends no Retry-After.
+  return Math.min(cap, 1000 * 2 ** attempt + Math.random() * 500);
+}
+
+// Global bol rate gate: at most 2 calls in flight and >=200ms between
+// call starts, across every source and the offer/photo phase. Parallel
+// sources + 4 order details + 5 offers x3 calls burst past bol's limit
+// and earned HTTP 429 live (Sam 2026-12-20); the gate is the fix, not
+// hoping each caller stays polite.
+let bolInFlight = 0;
+let bolLastStart = 0;
+const bolWaiters: (() => void)[] = [];
+async function bolGate<T>(run: () => Promise<T>): Promise<T> {
+  while (bolInFlight >= 2) await new Promise<void>((r) => bolWaiters.push(r));
+  bolInFlight++;
+  try {
+    const wait = bolLastStart + 200 - Date.now();
+    if (wait > 0) await sleep(wait);
+    bolLastStart = Date.now();
+    return await run();
+  } finally {
+    bolInFlight--;
+    bolWaiters.shift()?.();
+  }
+}
+
+/** Call one internal bol MCP read tool. Write tools throw before fetch.
+ *  HTTP 429/5xx retry with Retry-After / exponential backoff (3 tries). */
 export async function callBolMcpTool<T = unknown>(
   token: string,
   tool: string,
@@ -20,25 +58,34 @@ export async function callBolMcpTool<T = unknown>(
   fetchFn: BolMcpFetch = fetch,
 ): Promise<T> {
   const req = buildBolMcpRequest(tool, args);
-  const res = await fetchFn(`${API}${req.path}`, {
-    method: req.method,
-    // A hung bol request must never wedge the whole 1-minute sync.
-    signal: AbortSignal.timeout(20_000),
-    headers: {
-      Authorization: `Bearer ${token}`,
-      Accept: V10_JSON,
-      ...(req.body !== undefined ? { "Content-Type": V10_JSON } : {}),
-      ...(req.headers ?? {}),
-    },
-    ...(req.body !== undefined ? { body: JSON.stringify(req.body) } : {}),
-  });
-  const text = await res.text();
-  if (!res.ok) throw new Error(`bol MCP ${tool} failed [${res.status}]: ${text.slice(0, 300)}`);
-  if (!text) return null as T;
-  try {
-    return JSON.parse(text) as T;
-  } catch {
-    return text as T; // CSV/text tools (exports, labels, pick lists)
+  for (let attempt = 0; ; attempt++) {
+    const res = await bolGate(() =>
+      fetchFn(`${API}${req.path}`, {
+        method: req.method,
+        // A hung bol request must never wedge the whole 1-minute sync.
+        signal: AbortSignal.timeout(20_000),
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: V10_JSON,
+          ...(req.body !== undefined ? { "Content-Type": V10_JSON } : {}),
+          ...(req.headers ?? {}),
+        },
+        ...(req.body !== undefined ? { body: JSON.stringify(req.body) } : {}),
+      }),
+    );
+    const text = await res.text();
+    if (res.ok) {
+      if (!text) return null as T;
+      try {
+        return JSON.parse(text) as T;
+      } catch {
+        return text as T; // CSV/text tools (exports, labels, pick lists)
+      }
+    }
+    const retryable = res.status === 429 || res.status >= 500;
+    if (!retryable || attempt >= 2)
+      throw new Error(`bol MCP ${tool} failed [${res.status}]: ${text.slice(0, 300)}`);
+    await sleep(retryAfterMs(res.headers?.get?.("retry-after") ?? null, attempt));
   }
 }
 
@@ -75,7 +122,19 @@ export async function pullBolMcpReadonly(
   token: string,
   fetchFn: BolMcpFetch = fetch,
   knownOrderAmounts: Map<string, number> = new Map(),
+  opts: { full?: boolean } = {},
 ): Promise<BolMcpPull> {
+  // Auto runs every minute: heavy/rare sources rotate instead of all
+  // firing every run (that burst is what earned 429 + a 6-minute run).
+  // Manual/connect runs pull everything.
+  const minute = new Date().getMinutes();
+  const full = opts.full ?? true;
+  const want = {
+    shipments: full || minute % 2 === 0,
+    returns: full || minute % 2 === 1,
+    invoices: full || minute % 15 === 0,
+    inventory: full || minute % 15 === 7,
+  };
   const records: BolMcpRecord[] = [];
   const inventory: Record<string, unknown>[] = [];
   const errors: string[] = [];
@@ -127,10 +186,10 @@ export async function pullBolMcpReadonly(
               bolOrderAmountCents(o.orderItems) == null &&
               !knownOrderAmounts.has(String(o.orderId)),
           )
-          .slice(0, 300);
-        for (let i = 0; i < need.length; i += 4) {
+          .slice(0, 50);
+        for (let i = 0; i < need.length; i += 2) {
           await Promise.all(
-            need.slice(i, i + 4).map(async ({ o }) => {
+            need.slice(i, i + 2).map(async ({ o }) => {
               try {
                 detailed.set(
                   String(o.orderId),
@@ -164,7 +223,7 @@ export async function pullBolMcpReadonly(
     [
       "shipments",
       async () => {
-        for (let page = 1; page <= 10; page++) {
+        for (let page = 1; page <= (full ? 10 : 3); page++) {
           const j = await call("list_shipments", { page });
           const list = rows(j, "shipments");
           for (const s of list) {
@@ -186,7 +245,7 @@ export async function pullBolMcpReadonly(
     [
       "returns",
       async () => {
-        for (let page = 1; page <= 10; page++) {
+        for (let page = 1; page <= (full ? 10 : 3); page++) {
           const j = await call("list_returns", { page });
           const list = rows(j, "returns");
           for (const r of list) {
@@ -212,7 +271,7 @@ export async function pullBolMcpReadonly(
         // month end, so walk 6 windows back (~6 months) — a single
         // 30-day window can legitimately hold none and looked like zero.
         const seen = new Set<string>();
-        for (let w = 0; w < 6; w++) {
+        for (let w = 0; w < (full ? 6 : 1); w++) {
           const end = new Date(Date.now() - w * 31 * 86_400_000);
           const start = new Date(end.getTime() - 30 * 86_400_000);
           const j = await call("list_invoices", {
@@ -247,7 +306,7 @@ export async function pullBolMcpReadonly(
     [
       "inventory",
       async () => {
-        for (let page = 1; page <= 20; page++) {
+        for (let page = 1; page <= (full ? 20 : 5); page++) {
           const j = await call("get_inventory", { page });
           const list = rows(j, "inventory");
           inventory.push(...list);
@@ -257,14 +316,16 @@ export async function pullBolMcpReadonly(
     ],
   ];
 
-  await Promise.all(
-    sources.map(async ([name, run]) => {
-      try {
-        await run();
-      } catch (e) {
-        errors.push(`${name}: ${e instanceof Error ? e.message : String(e)}`);
-      }
-    }),
-  );
+  // Sequential, orders first: parallel sources burst past bol's rate
+  // limit (429 live). Each source still independent — a failure is
+  // reported and the rest still pull, records already stored stay.
+  for (const [name, run] of sources) {
+    if (name in want && !want[name as keyof typeof want]) continue;
+    try {
+      await run();
+    } catch (e) {
+      errors.push(`${name}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
   return { retailer, records, inventory, errors };
 }

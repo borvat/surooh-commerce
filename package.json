@@ -12,6 +12,7 @@
     "format": "prettier --write .",
     "typecheck": "tsc --noEmit",
     "test": "bun test tests",
+    "test:postgres": "python3 -B tests/run-postgres.py",
     "check": "bun run typecheck && bun run lint && bun run test && bun run build"
   },
   "overrides": {

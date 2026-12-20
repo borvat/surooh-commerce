@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { bolBannerText, canManageBol, pickSameValueTestOffer } from "../src/lib/bol-connect";
+import {
+  bolBannerText,
+  canManageBol,
+  pickSameValueTestOffer,
+  isBolConnected,
+} from "../src/lib/bol-connect";
 
 describe("bol connect form helpers", () => {
   test("banner reflects env", () => {
@@ -20,5 +25,11 @@ describe("bol connect form helpers", () => {
     ];
     expect(pickSameValueTestOffer(rows)?.external_offer_id).toBe("c");
     expect(pickSameValueTestOffer([])).toBeNull();
+  });
+  test("verified credentials count as connected even if status lagged", () => {
+    expect(isBolConnected("not_connected", "verified")).toBe(true);
+    expect(isBolConnected("connected", "saved")).toBe(true);
+    expect(isBolConnected("error", "error")).toBe(false);
+    expect(isBolConnected(null, null)).toBe(false);
   });
 });

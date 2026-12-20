@@ -520,7 +520,7 @@ export function AccountCards({ compact = false }: { compact?: boolean }) {
               )}
               {!compact && <InlineConnectForm channelId={c.id} label={`bol.com الحساب ${i + 1}`} />}
               {!compact && <CompanyDetails company={company} />}
-              {c.status === "error" && c.last_sync_message && (
+              {c.last_sync_message && (
                 <p className="rounded bg-destructive/10 p-2 text-xs text-destructive" dir="ltr">
                   {c.last_sync_message}
                 </p>

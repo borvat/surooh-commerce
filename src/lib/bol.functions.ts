@@ -252,18 +252,23 @@ export const enrichBolCatalog = createServerFn({ method: "POST" })
     await requireAdminForChannel(context, data.channelId);
     const { fetchOfferDetail, fetchPrimaryImage, fetchBolProductId } = await import("./bol.server");
 
-    let q = context.supabase
+    const q = context.supabase
       .from("channel_listings")
       .select("external_offer_id, external_ean, product_id", { count: "exact" })
       .eq("channel_id", data.channelId)
       .eq("active", true)
       .not("external_offer_id", "is", null);
-    if (!data.force) q = q.is("enriched_at", null);
+    // No enriched_at-null filter: auto-sync stamps enriched_at even when
+    // a photo was missing, which used to hide those products from this
+    // enrichment forever. Oldest-enriched first rotates through all.
     const {
       data: rows,
       count,
       error,
-    } = await q.order("created_at", { ascending: true }).limit(data.limit);
+    } = await q
+      .order("enriched_at", { ascending: true, nullsFirst: true })
+      .order("created_at", { ascending: true })
+      .limit(data.limit);
     if (error) throw new Error(error.message);
     if (!rows?.length) return { done: true as const, processed: 0, remaining: 0 };
 

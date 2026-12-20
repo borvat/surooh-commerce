@@ -3,6 +3,7 @@
 import { PDFDocument, PageSizes } from "pdf-lib";
 import JsBarcode from "jsbarcode";
 import { packRows, packageTypes } from "./order-view";
+import { pendingPackingLines, type ShippingGroup } from "./shipping-print";
 import type { Line, Sale } from "./commerce";
 
 const blue = "#0054ca",
@@ -103,64 +104,93 @@ export async function makePackingFile(orders: Sale[], lines: Line[], packaging?:
   await document.fonts.ready;
   const doc = await PDFDocument.create();
   doc.setTitle("Warehouse packing list");
-  for (const order of orders) {
-    const orderId = order.workflow?.id;
-    const pkg = packaging ?? order.workflow?.package_type;
-    const items = packRows(lines.filter((l) => l.workflow_id === orderId));
-    if (!items.length || !pkg || !orderId) throw new Error("راجع بيانات التجهيز ونوع التغليف");
-    const pages = Math.ceil(items.length / 6);
-    for (let n = 0; n < pages; n++) {
-      const sheet = new Sheet();
-      sheet.box(62, 60, 1116, 76, "#fff0dd");
-      sheet.text(
-        "بطاقة مستودع داخلية · ليست ملصق شحن من bol أو Sendcloud",
-        1145,
-        110,
-        31,
-        600,
-        "#893c10",
-      );
-      sheet.text(`طلب ${order.ref}`, 1165, 215, 44, 700, ink, 548);
-      sheet.text(order.store, 1165, 271, 30, 500, slate, 560);
-      sheet.text(order.workflow?.customer_name ?? "تجهيز المستودع", 1165, 325, 32, 500, ink, 570);
-      sheet.barcode(/^[A-Za-z0-9._-]{1,28}$/.test(order.ref) ? order.ref : orderId);
-      sheet.box(64, 389, 1112, 2, "#acbdd7");
-      sheet.text("قائمة التجهيز", 1165, 480, 49, 700);
-      sheet.text(packageTypes[pkg] ?? pkg, 1165, 542, 36, 600, blue);
-      sheet.text(`${n + 1} / ${pages}`, 72, 498, 31, 500, slate, 200, true);
-      sheet.box(62, 580, 1116, 58);
-      sheet.text("المنتج والمواصفات", 1140, 620, 27, 600);
-      sheet.text("الموقع", 463, 620, 27, 600);
-      sheet.text("القطع", 203, 620, 27, 600);
-      const slice = items.slice(n * 6, (n + 1) * 6);
-      for (const [i, item] of slice.entries()) {
-        const y = 658 + i * 151;
-        await sheet.image(item.image, 1032, y, 119);
-        sheet.text(item.name, 998, y + 34, 30, 600, ink, 482);
-        sheet.text(item.sku, 998, y + 77, 26, 500, slate, 482);
-        sheet.text(
-          [item.color, item.size].filter(Boolean).join(" · "),
-          998,
-          y + 115,
-          24,
-          500,
-          slate,
-          482,
-        );
-        sheet.text(item.location ?? "غير محدد", 460, y + 69, 29, 600, ink, 212);
-        sheet.text(String(item.pieces), 195, y + 75, 48, 700, blue, 124);
-        sheet.box(64, y + 133, 1112, 1, "#c7d7e9");
-      }
-      sheet.text(
-        `الإجمالي ${items.reduce((acc, r) => acc + r.pieces, 0)} قطعة`,
-        1165,
-        1624,
-        33,
-        600,
-      );
-      sheet.text(orderId, 74, 1658, 21, 400, slate, 610, true);
-      await sheet.add(doc);
-    }
+  for (const order of orders)
+    await addPackingPages(doc, order, pendingPackingLines(order, lines), packaging);
+  return new Blob([new Uint8Array(await doc.save())], { type: "application/pdf" });
+}
+
+export async function makeShippingFile(
+  groups: ShippingGroup[],
+  readLabel: (id: string, label: string) => Promise<Uint8Array>,
+) {
+  if (
+    !groups.length ||
+    groups.length > 50 ||
+    new Set(groups.map((g) => g.shipmentId)).size !== groups.length ||
+    new Set(groups.map((g) => g.order.org)).size !== 1
+  )
+    throw new Error("حدّد من 1 إلى 50 شحنة مختلفة لشركة واحدة");
+  await document.fonts.ready;
+  const doc = await PDFDocument.create();
+  doc.setTitle("Shipping labels and picking lists");
+  for (const { order, shipmentId, label, lines } of groups) {
+    const bytes = await readLabel(shipmentId, label);
+    const original = await PDFDocument.load(bytes);
+    if (!original.getPageCount()) throw new Error("لم يصل الملصق");
+    for (const page of await doc.copyPages(original, original.getPageIndices())) doc.addPage(page);
+    await addPackingPages(doc, order, lines, order.workflow?.package_type ?? "شحنة bol", label);
   }
   return new Blob([new Uint8Array(await doc.save())], { type: "application/pdf" });
+}
+
+async function addPackingPages(
+  doc: PDFDocument,
+  order: Sale,
+  lines: Line[],
+  packaging?: string,
+  label?: string,
+) {
+  const orderId = order.workflow?.id;
+  const pkg = packaging ?? order.workflow?.package_type;
+  const items = packRows(lines.filter((l) => l.workflow_id === orderId));
+  if (!items.length || !pkg || !orderId) throw new Error("راجع بيانات التجهيز ونوع التغليف");
+  const pages = Math.ceil(items.length / 6);
+  for (let n = 0; n < pages; n++) {
+    const sheet = new Sheet();
+    sheet.box(62, 60, 1116, 76, "#fff0dd");
+    sheet.text(
+      label
+        ? `ملصق bol المرفق · ${label}`
+        : "بطاقة مستودع داخلية · ليست ملصق شحن من bol أو Sendcloud",
+      1145,
+      110,
+      31,
+      600,
+      "#893c10",
+    );
+    sheet.text(`طلب ${order.ref}`, 1165, 215, 44, 700, ink, 548);
+    sheet.text(order.store, 1165, 271, 30, 500, slate, 560);
+    sheet.text(order.workflow?.customer_name ?? "تجهيز المستودع", 1165, 325, 32, 500, ink, 570);
+    sheet.barcode(/^[A-Za-z0-9._-]{1,28}$/.test(order.ref) ? order.ref : orderId);
+    sheet.box(64, 389, 1112, 2, "#acbdd7");
+    sheet.text("قائمة التجهيز", 1165, 480, 49, 700);
+    sheet.text(packageTypes[pkg] ?? pkg, 1165, 542, 36, 600, blue);
+    sheet.text(`${n + 1} / ${pages}`, 72, 498, 31, 500, slate, 200, true);
+    sheet.box(62, 580, 1116, 58);
+    sheet.text("المنتج والمواصفات", 1140, 620, 27, 600);
+    sheet.text("الموقع", 463, 620, 27, 600);
+    sheet.text("القطع", 203, 620, 27, 600);
+    const slice = items.slice(n * 6, (n + 1) * 6);
+    for (const [i, item] of slice.entries()) {
+      const y = 658 + i * 151;
+      await sheet.image(item.image, 1032, y, 119);
+      sheet.text(item.name, 998, y + 34, 30, 600, ink, 482);
+      sheet.text(item.sku, 998, y + 77, 26, 500, slate, 482);
+      sheet.text(
+        [item.color, item.size].filter(Boolean).join(" · "),
+        998,
+        y + 115,
+        24,
+        500,
+        slate,
+        482,
+      );
+      sheet.text(item.location ?? "غير محدد", 460, y + 69, 29, 600, ink, 212);
+      sheet.text(String(item.pieces), 195, y + 75, 48, 700, blue, 124);
+      sheet.box(64, y + 133, 1112, 1, "#c7d7e9");
+    }
+    sheet.text(`الإجمالي ${items.reduce((acc, r) => acc + r.pieces, 0)} قطعة`, 1165, 1624, 33, 600);
+    sheet.text(orderId, 74, 1658, 21, 400, slate, 610, true);
+    await sheet.add(doc);
+  }
 }

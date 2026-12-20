@@ -613,7 +613,11 @@ export const syncBolChannelNow = createServerFn({ method: "POST" })
 // Neither a channel nor an external label ID is accepted from a browser.
 export const readShipmentLabel = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((d) => z.object({ recordId: z.string().uuid() }).parse(d))
+  .validator((d) =>
+    z
+      .object({ recordId: z.string().uuid(), expectedLabel: z.string().min(1).max(200).optional() })
+      .parse(d),
+  )
   .handler(async ({ data, context }) => {
     const { data: record, error } = await context.supabase
       .from("bol_readonly_records")
@@ -634,6 +638,8 @@ export const readShipmentLabel = createServerFn({ method: "POST" })
     const label = (record.raw as { transport?: { shippingLabelId?: string } } | null)?.transport
       ?.shippingLabelId;
     if (!label) throw new Error("لم يصل معرّف الملصق من القناة");
+    if (data.expectedLabel && String(label) !== data.expectedLabel)
+      throw new Error("تغيّر الملصق. حدّث الشحنة قبل الطباعة");
     const { existingShippingLabel } = await import("./bol-mcp.server");
     const pdf = await existingShippingLabel(await loadToken(record.channel_id), label);
     return { pdf: Buffer.from(pdf).toString("base64") };

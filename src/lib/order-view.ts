@@ -40,7 +40,12 @@ type Shipment = {
     shippingLabelId?: string;
     transportEvents?: { eventCode?: string }[];
   };
-  shipmentItems?: { orderId?: string }[];
+  shipmentItems?: {
+    orderId?: string;
+    orderItemId?: string;
+    quantityShipped?: number;
+    fulfilment?: { method?: string };
+  }[];
   shipmentReference?: string;
   shipmentId?: string;
   status?: string;
@@ -48,6 +53,9 @@ type Shipment = {
 export function shipmentView(row: RecordRow) {
   const data = row.raw as Shipment | null;
   return {
+    recordId: row.id,
+    organization: row.organization_id,
+    items: data?.shipmentItems ?? [],
     ref: data?.orderId ?? data?.order?.orderId ?? data?.shipmentItems?.[0]?.orderId ?? null,
     tracking: data?.transport?.trackAndTrace ?? null,
     carrier: data?.transport?.transporterCode ?? null,
@@ -90,7 +98,9 @@ export function attachShipping(orders: Sale[], shipments: RecordRow[]) {
     return ref == null ? null : r.channel_id + ":" + ref;
   });
   return orders.map((o) => {
-    const linked = (index.get(o.id) ?? []).map(shipmentView);
+    const linked = (index.get(o.id) ?? [])
+      .filter((row) => row.organization_id === o.org)
+      .map(shipmentView);
     const tracking = linked.find((s) => s.tracking)?.tracking ?? o.workflow?.tracking_code;
     const delivered =
       linked.length > 0 && linked.every((s) => s.delivered) && o.stage === "shipped";
@@ -228,8 +238,14 @@ export const taskLabels: Record<Task, string> = {
 export function possibleTasks(order: Sale): Task[] {
   if (order.source === "bol") {
     if (order.record?.inventory_status === "review") return ["retry"];
-    if (order.open && order.workflow)
+    if (order.open && order.workflow && order.lines.some((l) => l.snapshot?.units_held))
       return order.workflow.package_type ? ["print"] : ["local_label"];
+    if (
+      order.active &&
+      order.workflow?.package_type &&
+      ["shipped", "delivered"].includes(order.stage)
+    )
+      return ["print"];
     return [];
   }
   switch (order.stage) {

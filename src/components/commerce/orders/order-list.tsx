@@ -51,6 +51,7 @@ import {
 import { SearchBox } from "../kit";
 import { type Tone, usePages } from "../ui-tools";
 import { SelectFilter } from "../fields";
+import { shippingGroups } from "@/lib/shipping-print";
 import { OrderActions, OrderTracking } from "./order-actions";
 import { RetailRecords } from "./retail-records";
 import { LegacyOrders } from "./legacy-orders";
@@ -215,7 +216,9 @@ export function OrderList({ flow = false }: { flow?: boolean }) {
   const page = usePages(filtered, f.key, 8);
   const activeId = get("item");
   const current = all.find((o) => o.id === activeId);
-  const eligible = page.visible.filter((o) => o.source === "manual").map((o) => o.id);
+  const eligible = page.visible
+    .filter((o) => o.source === "manual" || shippingGroups(o).length > 0)
+    .map((o) => o.id);
   const picked = filtered.filter((o) => marked.includes(o.id));
   const exporting = picked.length ? picked : filtered;
   const value = totalKnown(filtered.filter((o) => o.active).map((o) => o.amount));
@@ -461,7 +464,7 @@ export function OrderList({ flow = false }: { flow?: boolean }) {
           {picked.length > 0 ? (
             <Notice action={<Btn onClick={() => setMarked([])}>إلغاء التحديد</Btn>}>
               <b>{picked.length} طلب محدد</b>
-              <OrderActions orders={picked} lines={lines.data!} onDone={() => setMarked([])} />
+              <OrderActions orders={picked} lines={lines.data ?? []} onDone={() => setMarked([])} />
             </Notice>
           ) : count("new") > 0 && stage === "all" ? (
             <Notice
@@ -487,7 +490,7 @@ export function OrderList({ flow = false }: { flow?: boolean }) {
                         {canOperate && eligible.length > 0 ? (
                           <input
                             type="checkbox"
-                            aria-label="تحديد الطلبات اليدوية"
+                            aria-label="تحديد طلبات الصفحة المتاحة"
                             checked={eligible.every((id) => marked.includes(id))}
                             onChange={() => setMarked(pickAll(marked, eligible))}
                           />
@@ -513,7 +516,7 @@ export function OrderList({ flow = false }: { flow?: boolean }) {
                       return (
                         <tr key={o.id} className={o.late ? "late-order" : ""}>
                           <td>
-                            {canOperate && o.source === "manual" ? (
+                            {canOperate && eligible.includes(o.id) ? (
                               <input
                                 type="checkbox"
                                 aria-label={`تحديد ${o.ref}`}

@@ -91,6 +91,22 @@ export function normalizeShipment(s: SourceRow, previous?: SourceRow) {
     latest["transportId"] == null ||
     String(latest["transportId"]) === String(stored["transportId"]);
   const transport = same ? { ...stored, ...latest } : latest;
+  // Shipment detail includes customer addresses. Keep only the fields used for
+  // fulfillment, and merge reduced list rows by stable item id, never index.
+  const source = { ...previous, ...s };
+  const saved = new Map(
+    same && Array.isArray(previous?.["shipmentItems"])
+      ? sourceArray(previous, "shipmentItems")
+          .filter((r) => r["orderItemId"] != null)
+          .map((r) => [String(r["orderItemId"]), r] as const)
+      : [],
+  );
+  const items = Array.isArray(source["shipmentItems"])
+    ? sourceArray(source, "shipmentItems").map((r) => ({
+        ...saved.get(String(r["orderItemId"])),
+        ...r,
+      }))
+    : [];
   // List payloads can omit transport. Only a different shipment carrier
   // record supersedes the saved label and the previous delivery scan.
   return {
@@ -100,8 +116,13 @@ export function normalizeShipment(s: SourceRow, previous?: SourceRow) {
     amountCents: null,
     occurredAt: sourceDate(s["shipmentDateTime"]),
     raw: {
-      ...previous,
-      ...s,
+      shipmentId: source["shipmentId"] ?? source["id"],
+      shipmentReference: source["shipmentReference"],
+      shipmentDateTime: source["shipmentDateTime"],
+      status: source["status"],
+      orderId: source["orderId"],
+      order: source["order"],
+      shipmentItems: items,
       transport,
       _detailAt: s["_detailAt"] ?? (same ? previous?.["_detailAt"] : null),
     },

@@ -1,3 +1,7 @@
+import { useServerFn } from "@tanstack/react-start";
+import { readShipmentLabel } from "@/lib/bol.functions";
+import { pendingPackingLines, shippingGroups, type ShippingGroup } from "@/lib/shipping-print";
+import type { ShipmentOrder } from "@/lib/order-view";
 import { useState, type FormEvent } from "react";
 import { Package, Mailbox, Truck, ChevronLeft } from "lucide-react";
 import type { Sale, Line } from "@/lib/commerce";
@@ -10,13 +14,15 @@ import { download } from "../ui-tools";
 import { FormEnd, Input } from "../fields";
 import type { Json } from "@/integrations/supabase/types";
 
-type Props = { orders: Sale[]; lines: Line[]; onDone?: () => void };
+type Props = { orders: ShipmentOrder[]; lines: Line[]; onDone?: () => void };
 export function OrderActions({ orders, lines, onDone }: Props) {
   const { canOperate, isAdmin } = usePermissions();
   const [task, setTask] = useState<Task | null>(null);
   if (!orders.length || !canOperate) return null;
   if (new Set(orders.map((o) => o.org)).size > 1)
     return <span className="bad">حدّد طلبات شركة واحدة</span>;
+  const shipping = orders.map(shippingGroups);
+  const canPrintLabels = shipping.every((group) => group.length > 0);
   const choices = possibleTasks(orders[0]!).filter(
     (action) =>
       orders.every((o) => possibleTasks(o).includes(action)) &&
@@ -34,7 +40,13 @@ export function OrderActions({ orders, lines, onDone }: Props) {
           {taskLabels[action]}
         </Btn>
       ))}
-      {!choices.length && orders.length > 1 && (
+      {canPrintLabels && <ExistingLabels groups={shipping.flat()} done={onDone} />}
+      {!canPrintLabels && orders.length === 1 && orders[0]!.linked.some((s) => s.label) && (
+        <span className="muted">
+          الملصق متاح في الشحنات. راجع مطابقة بنود المستودع قبل تجميع الملف.
+        </span>
+      )}
+      {!canPrintLabels && !choices.length && orders.length > 1 && (
         <span className="muted">اختر طلبات في المرحلة نفسها</span>
       )}
       {task && (
@@ -53,6 +65,68 @@ export function OrderActions({ orders, lines, onDone }: Props) {
     </div>
   );
 }
+function ExistingLabels({
+  groups,
+  done,
+}: {
+  groups: ShippingGroup[];
+  done: (() => void) | undefined;
+}) {
+  const [dialog, open] = useState(false);
+  const change = useChange();
+  const read = useServerFn(readShipmentLabel);
+  return (
+    <>
+      <Btn variant="primary" onClick={() => open(true)}>
+        الملصقات وقوائم التجهيز
+      </Btn>
+      <Modal open={dialog} close={() => open(false)} title="طباعة ملصقات bol الموجودة">
+        <form
+          className="stack"
+          onSubmit={(e) => {
+            e.preventDefault();
+            change.run(async () => {
+              const { makeShippingFile } = await import("@/lib/documents");
+              const file = await makeShippingFile(groups, async (recordId, expectedLabel) => {
+                const result = await read({ data: { recordId, expectedLabel } });
+                return Uint8Array.from(atob(result.pdf), (c) => c.charCodeAt(0));
+              });
+              download("shipments-" + groups.length + ".pdf", file, "application/pdf");
+              open(false);
+              done?.();
+            }, "تم تجهيز ملف الشحنات");
+          }}
+        >
+          <Notice>
+            يجمع الملف كل ملصق أصلي مع قائمة قطع شحنته. تبقى أرقام الشحن وحالات الطلبات كما هي.
+          </Notice>
+          <div className="picker document-preview">
+            {groups.map((g) => (
+              <div key={g.shipmentId}>
+                <strong>
+                  <bdi>{g.order.ref}</bdi> · ملصق <bdi>{g.label}</bdi>
+                </strong>
+                {packRows(g.lines).map((part, i) => (
+                  <div key={i}>
+                    {part.pieces} × {part.name} · {part.location ?? "الموقع غير محدد"}
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+          {groups.length > 50 && <p className="bad">اختر 50 شحنة أو أقل في الدفعة.</p>}
+          <FormEnd
+            label="تنزيل PDF"
+            cancel={() => open(false)}
+            pending={change.pending}
+            disabled={groups.length > 50}
+          />
+        </form>
+      </Modal>
+    </>
+  );
+}
+
 function TaskDialog({
   orders,
   lines,
@@ -176,7 +250,7 @@ function TaskDialog({
             <div key={o.id}>
               <bdi>{o.ref}</bdi> ·{" "}
               {packageTypes[o.workflow?.package_type ?? ""] ?? packageTypes[pkg] ?? o.store}
-              {packRows(lines.filter((l) => l.workflow_id === o.workflow?.id)).map((item, i) => (
+              {packRows(pendingPackingLines(o, lines)).map((item, i) => (
                 <div className="item-cell" key={i}>
                   <Thumb src={item.image} size={38} />
                   <div>

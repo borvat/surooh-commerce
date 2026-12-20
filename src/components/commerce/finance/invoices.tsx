@@ -32,6 +32,9 @@ export function Invoices({
   const { data: me } = useMe(),
     f = useFilters(),
     [busy, set] = useState(false);
+  const requested = useSource("requested-invoices", () =>
+    supabase.from("retail_invoice_requests").select("*").order("channel_id").order("shipment_id"),
+  );
   const issued = useSource("seller-docs", () =>
     supabase
       .from("seller_documents")
@@ -55,22 +58,34 @@ export function Invoices({
   const docs = (issued.data ?? []).filter(
     (d) =>
       visible(d.organization_id, d.document_no + " " + d.order_reference) &&
-      (!channel || (d.channel_id ?? "manual") === channel),
+      (!channel || (d.channel_id ?? "manual") === channel || (channel === "bol" && !!d.channel_id)),
   );
   const old = (archived.data ?? []).filter((d) => visible(d.organization_id, d.number));
   const stores = channels.filter(
     (c) =>
       c.provider === "bol" &&
+      (c.status === "connected" || c.status === "paused" || !!c.last_order_sync_at) &&
       !c.is_demo &&
       (!org || c.organization_id === org) &&
-      (!channel || c.id === channel),
+      (!channel || channel === "bol" || c.id === channel),
   );
   const collected = stores.length > 0 && stores.every((c) => invoiceSourceTime(c) != null);
   const bol = (retail.data ?? [])
     .filter(
-      (d) => visible(d.organization_id, d.external_id) && (!channel || d.channel_id === channel),
+      (d) =>
+        visible(d.organization_id, d.external_id) &&
+        (!channel || channel === "bol" || d.channel_id === channel),
     )
     .sort((a, b) => (b.occurred_at ?? "").localeCompare(a.occurred_at ?? ""));
+  const requests = (requested.data ?? []).filter(
+    (r) =>
+      visible(r.organization_id, r.order_reference + " " + r.shipment_id) &&
+      (!channel || channel === "bol" || channel === r.channel_id),
+  );
+  const reqPages = usePages(requests, f.key, 6);
+  const confirmed =
+    stores.length > 0 &&
+    stores.every((c) => !!(c.sync_sources as Record<string, unknown> | null)?.["invoice_requests"]);
   const conflict = stores.filter((c) => c.sync_status === "error" || c.sync_status === "partial");
   const bPages = usePages(bol, f.key, 6),
     oPages = usePages(old, f.key, 6),
@@ -99,7 +114,7 @@ export function Invoices({
   }
   return (
     <div className="stack" id="invoices">
-      <SourceHealth sources={[issued, retail, archived]} />
+      <SourceHealth sources={[issued, retail, archived, requested]} />
       <Panel
         title="الفواتير الصادرة"
         icon={ReceiptText}
@@ -334,6 +349,93 @@ export function Invoices({
               </div>
             ))}
           </div>
+        </Panel>
+      )}
+      {channel !== "manual" && (
+        <Panel
+          title="طلبات فواتير العملاء"
+          icon={ReceiptText}
+          hint="الطلبات الواردة من bol · تنزيل النسخة محفوظ محليًا، الرفع للقناة غير مفعّل"
+        >
+          {requests.length ? (
+            <>
+              <div className="scroller">
+                <table className="data">
+                  <thead>
+                    <tr>
+                      {[
+                        "رقم الطلب",
+                        "الشركة",
+                        "رقم الشحنة",
+                        "حالة الطلب",
+                        "آخر قراءة",
+                        "الفاتورة",
+                      ].map((k) => (
+                        <th key={k}>{k}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {reqPages.visible.map((r) => {
+                      const invoice = issued.data?.find(
+                        (s) =>
+                          s.channel_id === r.channel_id &&
+                          s.organization_id === r.organization_id &&
+                          s.order_reference === r.order_reference &&
+                          s.kind === "invoice",
+                      );
+                      return (
+                        <tr key={r.channel_id + r.shipment_id}>
+                          <td>
+                            {me?.companies.some(
+                              (c) => c.id === r.organization_id && c.sections?.includes("الطلبات"),
+                            ) ? (
+                              <Jump
+                                href={
+                                  "/orders?item=" +
+                                  encodeURIComponent(r.channel_id + ":" + r.order_reference)
+                                }
+                                className="text-btn"
+                              >
+                                {r.order_reference}
+                              </Jump>
+                            ) : (
+                              r.order_reference
+                            )}
+                          </td>
+                          <td>{company(r.organization_id)}</td>
+                          <td>{r.shipment_id}</td>
+                          <td>
+                            <Pill color={r.status === "INVOICE_REQUESTED" ? "amber" : "blue"}>
+                              {r.status === "INVOICE_REQUESTED" ? "بانتظار الرفع" : r.status}
+                            </Pill>
+                          </td>
+                          <td>{localDate(r.observed_at, true)}</td>
+                          <td>
+                            {invoice ? (
+                              <Btn disabled={busy} onClick={() => void pdf(invoice.id)}>
+                                <Download size={15} />
+                                {invoice.document_no}
+                              </Btn>
+                            ) : (
+                              "غير متاحة"
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <Pages {...reqPages.controls} />
+            </>
+          ) : (
+            <EmptyState>
+              {confirmed && requested.data
+                ? "لا طلبات فواتير مطابقة"
+                : "قراءة طلبات الفواتير غير مثبتة لهذه القنوات"}
+            </EmptyState>
+          )}
         </Panel>
       )}
     </div>

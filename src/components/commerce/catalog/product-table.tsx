@@ -58,7 +58,7 @@ export function ProductTable({
   const { canEdit, allowed } = usePermissions();
   const change = useChange();
   const search = get("search"),
-    filter = get("filter", "all"),
+    filter = get("view") === "alerts" && get("filter") === "all" ? "alerts" : get("filter", "all"),
     store = get("store"),
     sort = get("sort", "created"),
     org = get("org");
@@ -74,7 +74,7 @@ export function ProductTable({
   const selected = items.filter((row) => picked.includes(row.m.id));
   const pageIds = page.visible.map((row) => row.m.id);
   const toExport = selected.length ? selected : items;
-  const action = (id: string) => () => update({ filter: id, search: "", store: "" });
+  const action = (id: string) => () => update({ filter: id, view: "", search: "", store: "" });
   const confirm = () =>
     change.run(async () => {
       await valueOf(
@@ -194,7 +194,7 @@ export function ProductTable({
         <SelectFilter
           label="تصنيف"
           value={filter}
-          change={(v) => update({ filter: v })}
+          change={(v) => update({ filter: v, view: "" })}
           options={Object.entries(catalogFilters)}
           placeholder=""
         />

@@ -4,7 +4,7 @@ import { periods, periodValue } from "@/lib/order-view";
 import { salesReport } from "@/lib/reports";
 import { useFilters } from "@/lib/commerce-ui";
 import { useMe, usePermissions } from "@/lib/auth";
-import { euro, localDate } from "@/lib/commerce";
+import { euro, localDate, unknownOrders } from "@/lib/commerce";
 import { EmptyState, FileExport, Jump, Pages, Panel, SourceHealth, Thumb } from "../kit";
 import { usePages } from "../ui-tools";
 import { SelectFilter } from "../fields";
@@ -17,7 +17,9 @@ export function BestReport() {
     source = f.get("source"),
     org = f.get("org");
   const out = salesReport(market.sales.all, { period, source, org });
+  const unknown = unknownOrders(market.channels.data, source, org);
   const ready =
+    market.channels.data &&
     market.orders.data &&
     market.lines.data &&
     market.records.data &&
@@ -67,7 +69,8 @@ export function BestReport() {
           />
         )}
       </div>
-      {ready && (
+      {ready && unknown && !out.top.length && <EmptyState>قراءة الطلبات غير مثبتة</EmptyState>}
+      {ready && (!unknown || out.top.length > 0) && (
         <Panel
           title="الأكثر مبيعًا حسب الأمية"
           icon={Flame}

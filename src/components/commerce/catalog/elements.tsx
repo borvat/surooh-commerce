@@ -132,6 +132,11 @@ export function OfferRows({
                 <td>{c.pieces_from_mother}</td>
                 <td>
                   <bdi>{euro(c.price_cents)}</bdi>
+                  {c.quoted_price_cents === c.price_cents && c.quoted_commission_cents != null && (
+                    <small className="muted block">
+                      عمولة تقديرية <bdi>{euro(c.quoted_commission_cents)}</bdi>
+                    </small>
+                  )}
                 </td>
                 <td>
                   <Pill color="blue" dot={false}>
@@ -143,6 +148,8 @@ export function OfferRows({
                     <Pill>موقوف</Pill>
                   ) : c.mapping_status !== "CONFIRMED" ? (
                     <Pill color="amber">قيد المراجعة</Pill>
+                  ) : qty == null ? (
+                    <Pill color="amber">غير مثبت</Pill>
                   ) : qty === 0 ? (
                     <Pill color="red">نافد</Pill>
                   ) : (

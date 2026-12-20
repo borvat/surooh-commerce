@@ -100,7 +100,7 @@ function SyncControl({ s }: { s: Store }) {
           }, "اكتمل السحب")
         }
       >
-        <RefreshCw size={16} /> {busy ? "جارٍ السحب" : "سحب الآن"}
+        <RefreshCw size={16} /> {busy ? "جارٍ السحب" : "مزامنة يدوية (احتياطي)"}
       </Btn>
       <Btn
         role="switch"

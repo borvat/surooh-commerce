@@ -446,7 +446,7 @@ export function Workspace({ children, tools }: { children: ReactNode; tools: Ent
                     <Jump href="/mothers?filter=reorder">
                       إعادة طلب قريب <strong>{loaded ? reorder : "—"}</strong>
                     </Jump>
-                    <Jump href="/mothers?filter=alerts">عرض جميع التنبيهات</Jump>
+                    <Jump href="/mothers?filter=all&view=alerts">عرض جميع التنبيهات</Jump>
                   </>
                 ) : (
                   !allowed("الدردشة") && <span>لا توجد تنبيهات متاحة</span>

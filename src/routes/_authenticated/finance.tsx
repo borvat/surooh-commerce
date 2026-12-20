@@ -49,7 +49,7 @@ function Finance() {
     supabase.from("suppliers").select("*").order("name").order("id"),
   );
   const org = f.get("org"),
-    channel = f.get("channel"),
+    channel = f.get("channel", f.get("source")),
     period = f.get("period", "month30"),
     mother = f.get("mother"),
     from = f.get("from"),
@@ -63,7 +63,7 @@ function Finance() {
     (c) => c.organization_id && allowed.has(c.organization_id) && !c.is_demo,
   );
   const rows = market.sales.all.filter(
-    (o) => allowed.has(o.org) && (!channel || channel === o.channel),
+    (o) => allowed.has(o.org) && (!channel || channel === o.channel || channel === o.source),
   );
   const report = financialReport(rows, inspections.data ?? [], {
     period,
@@ -79,7 +79,7 @@ function Finance() {
       c.provider === "bol" &&
       (c.status === "connected" || c.status === "paused" || !!c.last_order_sync_at) &&
       (!org || c.organization_id === org) &&
-      (!channel || c.id === channel),
+      (!channel || channel === "bol" || c.id === channel),
   );
   const unknown = scope.filter((c) => !c.last_order_sync_at);
   const partial = scope.filter(
@@ -210,15 +210,16 @@ function Finance() {
         <SelectFilter
           label="الشركة"
           value={org}
-          change={(org) => f.update({ org, channel: "", trader: "", mother: "" })}
+          change={(org) => f.update({ org, channel: "", source: "", trader: "", mother: "" })}
           options={companies.map((c) => [c.id, c.name])}
         />
         <SelectFilter
           label="القناة"
           value={channel}
-          change={(channel) => f.update({ channel })}
+          change={(channel) => f.update({ channel, source: "" })}
           options={[
             ["manual", "يدوي"],
+            ["bol", "كل قنوات bol"],
             ...channels
               .filter((c) => c.id && (!org || c.organization_id === org))
               .map((c) => [c.id!, c.store_name || c.name || "bol"] as const),

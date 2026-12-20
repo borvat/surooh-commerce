@@ -1,23 +1,45 @@
+import { useServerFn } from "@tanstack/react-start";
+import { readShipmentLabel } from "@/lib/bol.functions";
+import { toast } from "sonner";
 import { useState } from "react";
 import { PackageCheck } from "lucide-react";
 import { useChange, useSource, valueOf } from "@/lib/commerce-queries";
 import { usePermissions } from "@/lib/auth";
 import { supabase } from "@/integrations/supabase/client";
-import { euro, localDate, type RecordRow } from "@/lib/commerce";
+import { euro, localDate, type RecordRow, type Channel } from "@/lib/commerce";
 import { returnView, shipmentView } from "@/lib/order-view";
 import { Btn, EmptyState, Jump, Modal, Notice, Pages, Panel, Pill, SourceHealth } from "../kit";
-import { usePages } from "../ui-tools";
+import { download, usePages } from "../ui-tools";
 type Entry = ReturnType<typeof returnView>[number];
 export function RetailRecords({
   orders,
   shipments,
   returnId,
+  channels,
 }: {
+  channels: Channel[] | undefined;
   returnId?: string;
-  orders: RecordRow[];
+  orders: RecordRow[] | undefined;
   shipments: RecordRow[] | undefined;
 }) {
   const { allowed, canOperate } = usePermissions();
+  const getLabel = useServerFn(readShipmentLabel);
+  const [fetching, mark] = useState(false);
+  const label = async (id: string) => {
+    mark(true);
+    try {
+      const result = await getLabel({ data: { recordId: id } });
+      download(
+        "shipping-label-" + id + ".pdf",
+        Uint8Array.from(atob(result.pdf), (c) => c.charCodeAt(0)),
+        "application/pdf",
+      );
+    } catch {
+      toast.error("تعذّر تحميل الملصق الموجود من القناة");
+    } finally {
+      mark(false);
+    }
+  };
   const returns = useSource("return-rows", () =>
     supabase.from("bol_readonly_records").select("*").eq("kind", "return").order("id"),
   );
@@ -39,6 +61,19 @@ export function RetailRecords({
     return: returns.data,
     invoice: invoices.data,
   };
+  const verified = (id: string) =>
+    channels
+      ?.filter(
+        (c) =>
+          c.provider === "bol" &&
+          !c.is_demo &&
+          (c.status === "connected" || c.status === "paused" || c.last_order_sync_at),
+      )
+      .every((c) =>
+        id === "order"
+          ? !!c.last_order_sync_at
+          : !!(c.sync_sources as Record<string, unknown> | null)?.[id + "s"],
+      );
   const labels: Record<string, string> = {
     order: "طلبات bol",
     shipment: "الشحنات وملصقات VVB",
@@ -78,7 +113,7 @@ export function RetailRecords({
             .map(([id, title]) => (
               <button type="button" key={id} onClick={() => select(id)} aria-pressed={kind === id}>
                 {title}
-                <b>{lists[id]?.length ?? "—"}</b>
+                <b>{lists[id]?.length || (lists[id] && verified(id) ? 0 : "—")}</b>
               </button>
             ))}
         </div>
@@ -161,7 +196,7 @@ export function RetailRecords({
                                     <Pill color="green">
                                       {checked.outcome === "restock" ? "عاد للمخزون" : "إتلاف"}
                                     </Pill>
-                                  ) : !item.key ? (
+                                  ) : !item.key || !item.qty ? (
                                     "بيانات ناقصة"
                                   ) : ["FBB", "LVB"].includes(item.method ?? "") ? (
                                     "في عهدة المنصة"
@@ -179,10 +214,37 @@ export function RetailRecords({
                             "بانتظار تفاصيل البنود"
                           )
                         ) : kind === "shipment" ? (
-                          <span>
-                            {shipment.carrier}{" "}
-                            <bdi>{shipment.ref ?? shipment.reference ?? "—"}</bdi>
-                          </span>
+                          <div className="controls">
+                            {shipment.carrier}
+                            {shipment.ref ? (
+                              <Jump
+                                className="text-btn"
+                                href={
+                                  "/orders?item=" +
+                                  encodeURIComponent(row.channel_id + ":" + shipment.ref)
+                                }
+                              >
+                                {shipment.ref}
+                              </Jump>
+                            ) : (
+                              <bdi>{shipment.reference ?? "—"}</bdi>
+                            )}
+                            {shipment.label ? (
+                              canOperate && import.meta.env["VITE_ISOLATED_DEMO"] !== "true" ? (
+                                <Btn
+                                  className="tight"
+                                  onClick={() => void label(row.id)}
+                                  disabled={fetching}
+                                >
+                                  تنزيل الملصق
+                                </Btn>
+                              ) : (
+                                <Pill>رقم الملصق {shipment.label}</Pill>
+                              )
+                            ) : (
+                              <small className="muted">الملصق غير مثبت</small>
+                            )}
+                          </div>
                         ) : (
                           "—"
                         )}
@@ -197,7 +259,9 @@ export function RetailRecords({
         </>
       ) : (
         <EmptyState>
-          {lists[kind] ? `لا سجلات محفوظة في ${labels[kind]}` : "بانتظار القراءة"}
+          {lists[kind] && verified(kind)
+            ? `لا سجلات محفوظة في ${labels[kind]}`
+            : "بانتظار قراءة مؤكدة من القناة"}
         </EmptyState>
       )}
       <Modal open={!!entry} close={close} title="فحص المرتجع عند الوصول">

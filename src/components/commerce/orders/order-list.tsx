@@ -15,7 +15,14 @@ import {
   Truck,
 } from "lucide-react";
 import { useMarket, useSource } from "@/lib/commerce-queries";
-import { euro, localDate, numberLabel as num, totalKnown, type Sale } from "@/lib/commerce";
+import {
+  euro,
+  localDate,
+  numberLabel as num,
+  totalKnown,
+  type Sale,
+  unknownOrders,
+} from "@/lib/commerce";
 import { distinct, pickAll, useFilters } from "@/lib/commerce-ui";
 import {
   orderMatches,
@@ -204,6 +211,7 @@ export function OrderList({ flow = false }: { flow?: boolean }) {
   const base = orderFilter(all, { source, store, day, query, sort, org });
   const filtered = base.filter((row) => orderMatches(row, stage));
   const count = (filter: string) => base.filter((o) => orderMatches(o, filter)).length;
+  const numberFor = (key: string) => (missingOfficial && !count(key) ? "—" : num(count(key)));
   const page = usePages(filtered, f.key, 8);
   const activeId = get("item");
   const current = all.find((o) => o.id === activeId);
@@ -216,7 +224,11 @@ export function OrderList({ flow = false }: { flow?: boolean }) {
     setMarked([]);
     update({ stage, filter: "", item: "" }, false);
   };
-  const ready = !!(records.data && channels.data && orders.data && lines.data);
+  const missingOfficial = unknownOrders(channels.data, source, org);
+  const ready =
+    !!channels.data &&
+    (source === "manual" || !!records.data) &&
+    (source === "bol" || (!!orders.data && !!lines.data));
   const headers = [
     "رقم الطلب",
     "القناة",
@@ -240,6 +252,9 @@ export function OrderList({ flow = false }: { flow?: boolean }) {
   return (
     <div className="stack">
       <SourceHealth sources={[...market.sources, shipments]} />
+      {missingOfficial && (
+        <Notice color="amber">أول قراءة كاملة للطلبات غير مثبتة. نعرض السجلات المحفوظة فقط.</Notice>
+      )}
       {!ready ? null : get("returnId") ? (
         <div className="stack">
           <Jump className="text-btn" href="/orders">
@@ -249,12 +264,13 @@ export function OrderList({ flow = false }: { flow?: boolean }) {
             key={get("returnId")}
             returnId={get("returnId")}
             shipments={shipments.data}
-            orders={records.data!}
+            orders={records.data}
+            channels={channels.data}
           />
         </div>
       ) : activeId ? (
         current ? (
-          <OrderDetails order={current} lines={lines.data!} />
+          <OrderDetails order={current} lines={lines.data ?? []} />
         ) : (
           <EmptyState
             action={
@@ -305,14 +321,14 @@ export function OrderList({ flow = false }: { flow?: boolean }) {
           <div className="stats">
             <Stat
               title="إجمالي الطلبات"
-              value={num(base.length)}
+              value={missingOfficial && !base.length ? "—" : num(base.length)}
               icon={ShoppingCart}
               foot="طلب مسجل"
               onClick={action("all")}
             />
             <Stat
               title="جديد"
-              value={<span className="good">{num(count("new"))}</span>}
+              value={<span className="good">{numberFor("new")}</span>}
               color="green"
               foot="بانتظار التأكيد"
               icon={Box}
@@ -321,7 +337,7 @@ export function OrderList({ flow = false }: { flow?: boolean }) {
             />
             <Stat
               title="قيد التجهيز"
-              value={num(count("preparing"))}
+              value={numberFor("preparing")}
               icon={Package}
               color="amber"
               foot="يتم تحضيرها الآن"
@@ -330,7 +346,7 @@ export function OrderList({ flow = false }: { flow?: boolean }) {
             />
             <Stat
               title="تم الشحن"
-              value={<span className="emph">{num(count("shipped"))}</span>}
+              value={<span className="emph">{numberFor("shipped")}</span>}
               icon={Truck}
               color="blue"
               foot="بالطريق للعميل"
@@ -339,7 +355,7 @@ export function OrderList({ flow = false }: { flow?: boolean }) {
             />
             <Stat
               title="تم التسليم"
-              value={<span className="good">{num(count("delivered"))}</span>}
+              value={<span className="good">{numberFor("delivered")}</span>}
               icon={CheckCircle2}
               color="green"
               foot="اكتمل التوصيل"
@@ -348,7 +364,7 @@ export function OrderList({ flow = false }: { flow?: boolean }) {
             />
             <Stat
               title="ملغي / مرتجع"
-              value={<span className="bad">{num(count("closed"))}</span>}
+              value={<span className="bad">{numberFor("closed")}</span>}
               icon={Ban}
               color="red"
               foot="متابعة السجل"
@@ -456,7 +472,7 @@ export function OrderList({ flow = false }: { flow?: boolean }) {
                 </Btn>
               }
             >
-              <strong>{num(count("new"))} طلب جديد بانتظار المعالجة</strong>
+              <strong>{numberFor("new")} طلب جديد بانتظار المعالجة</strong>
               <p>راجع مواعيد الطلبات الجديدة لتجهيزها في الوقت المحدد.</p>
             </Notice>
           ) : null}
@@ -599,7 +615,11 @@ export function OrderList({ flow = false }: { flow?: boolean }) {
               </span>
             </Pages>
           </section>
-          <RetailRecords shipments={shipments.data} orders={records.data!} />
+          <RetailRecords
+            shipments={shipments.data}
+            orders={records.data}
+            channels={channels.data}
+          />
           <Jump href="/orders?source=legacy" className="text-btn">
             طلبات نظام المكوّنات
           </Jump>

@@ -222,6 +222,16 @@ export function HomeApproved() {
     () => supabase.from("suppliers").select("id").order("id"),
     allowed("التجار"),
   );
+  const sellerDocs = useSource(
+    "seller-doc-count",
+    () => supabase.from("seller_documents").select("id").order("id"),
+    allowed("المالية"),
+  );
+  const canalDocs = useSource(
+    "bol-doc-count",
+    () => supabase.from("bol_readonly_records").select("id").eq("kind", "invoice").order("id"),
+    allowed("المالية"),
+  );
   const invoices = useSource(
     "invoice-count",
     () => supabase.from("vat_invoices").select("id").order("id"),
@@ -232,7 +242,7 @@ export function HomeApproved() {
     () => supabase.from("bol_readonly_records").select("id").eq("kind", "return").order("id"),
     allowed("الطلبات"),
   );
-  const sources = [...market.sources, suppliers, invoices, returns];
+  const sources = [...market.sources, suppliers, invoices, sellerDocs, canalDocs, returns];
   const [date, setDate] = useState(false);
   const dateRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -314,18 +324,35 @@ export function HomeApproved() {
     },
   ];
   const alertTotal = new Set(groups.flatMap((g) => g.items.map((m) => m.id))).size;
+  const retailers = visibleChannels?.filter(
+    (c) =>
+      c.provider === "bol" &&
+      (c.status === "connected" || c.status === "paused" || !!c.last_order_sync_at),
+  );
+  const read = (key: string) =>
+    retailers?.every((c) => !!(c.sync_sources as Record<string, unknown> | null)?.[key]);
+  const invoiceCount =
+    canalDocs.data && sellerDocs.data && invoices.data
+      ? canalDocs.data.length + sellerDocs.data.length + invoices.data.length
+      : null;
   const quick = [
     stockReady ? `${num(catalog.items.length)} أمية · ${num(market.offers.data!.length)} ولد` : "—",
     ready
-      ? `${num(open.length)} مفتوح · ${returns.data ? num(returns.data.length) : "—"} مرتجع`
+      ? `${num(open.length)} مفتوح · ${returns.data && (returns.data.length || read("returns")) ? num(returns.data.length) : "—"} مرتجع`
       : "—",
     visibleChannels
       ? `${visibleChannels.filter((c) => c.status === "connected").length} مربوطة من ${visibleChannels.length}`
       : "—",
     suppliers.data ? `${num(suppliers.data.length)} تاجر` : "—",
-    invoices.data ? `${num(invoices.data.length)} فاتورة` : "—",
+    invoiceCount != null && (invoiceCount || read("invoices"))
+      ? `${num(invoiceCount)} مستند`
+      : "غير مثبت",
     stockReady ? `${groups[1]!.items.length} نافد · ${groups[2]!.items.length} إعادة طلب` : "—",
-    !visibleChannels ? "—" : failed.length ? `${failed.length} تنبيه مزامنة` : "ضبط النظام",
+    !visibleChannels
+      ? "—"
+      : failed.length
+        ? `${failed.length} تنبيه مزامنة`
+        : `${visibleChannels.length} قناة`,
   ];
   const amountLink = links.finance;
   const source = sales.source === "bol" ? "bol" : "يدوي";

@@ -190,28 +190,39 @@ export async function pullBolMcpReadonly(
     [
       "invoices",
       async () => {
-        const end = new Date();
-        const start = new Date(end.getTime() - 30 * 86_400_000);
-        const j = await call("list_invoices", {
-          periodStartDate: isoDay(start),
-          periodEndDate: isoDay(end),
-        });
-        const list = rows(j, "invoiceListItems").length
-          ? rows(j, "invoiceListItems")
-          : rows(j, "invoices");
-        for (const inv of list) {
-          const id = inv.invoiceId ?? inv.id;
-          if (id == null) continue;
-          records.push({
-            kind: "invoice",
-            externalId: String(id),
-            status: inv.invoiceType ?? null,
-            amountCents: cents(
-              inv.legalMonetaryTotal?.payableAmount ?? inv.invoiceAmount ?? inv.amount,
-            ),
-            occurredAt: inv.issueDate ?? inv.invoiceDate ?? null,
-            raw: inv,
+        // bol caps one call at 31 days and issues retailer invoices at
+        // month end, so walk 6 windows back (~6 months) — a single
+        // 30-day window can legitimately hold none and looked like zero.
+        const seen = new Set<string>();
+        for (let w = 0; w < 6; w++) {
+          const end = new Date(Date.now() - w * 31 * 86_400_000);
+          const start = new Date(end.getTime() - 30 * 86_400_000);
+          const j = await call("list_invoices", {
+            periodStartDate: isoDay(start),
+            periodEndDate: isoDay(end),
           });
+          const list = Array.isArray(j)
+            ? j
+            : rows(j, "invoiceListItems").length
+              ? rows(j, "invoiceListItems")
+              : rows(j, "invoices");
+          for (const inv of list) {
+            const id = inv.invoiceId ?? inv.id;
+            if (id == null || seen.has(String(id))) continue;
+            seen.add(String(id));
+            const payable =
+              inv.legalMonetaryTotal?.payableAmount ?? inv.invoiceAmount ?? inv.amount;
+            records.push({
+              kind: "invoice",
+              externalId: String(id),
+              status: inv.invoiceType ?? null,
+              amountCents: cents(
+                typeof payable === "object" && payable !== null ? payable.value : payable,
+              ),
+              occurredAt: inv.issueDate ?? inv.invoiceDate ?? null,
+              raw: inv,
+            });
+          }
         }
       },
     ],

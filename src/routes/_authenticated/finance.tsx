@@ -22,7 +22,7 @@ export const Route = createFileRoute("/_authenticated/finance")({
 async function loadAll() {
   const { data: orgId, error } = await db.rpc("current_org_id");
   if (error) throw new Error(error.message);
-  const [inv, orders, lines, mothers, traders] = await Promise.all([
+  const [inv, orders, lines, mothers, traders, bolRecords] = await Promise.all([
     db
       .from("vat_invoices")
       .select("*")
@@ -33,6 +33,14 @@ async function loadAll() {
     db.from("order_workflow_lines").select("*").eq("organization_id", orgId).limit(5000),
     db.from("mother_products").select("id,name,sku,platform_code").eq("organization_id", orgId),
     db.from("suppliers").select("id,name").eq("organization_id", orgId),
+    // bol invoices/orders pulled read-only via the internal MCP. RLS scope
+    // only (no single-org filter): general admin sees IBBO+QNAN together.
+    db
+      .from("bol_readonly_records")
+      .select("kind,external_id,status,amount_cents,occurred_at,raw,synced_at")
+      .in("kind", ["invoice", "order"])
+      .order("occurred_at", { ascending: false })
+      .limit(2000),
   ]);
   return {
     invoices: (inv.data ?? []) as Row[],
@@ -40,6 +48,8 @@ async function loadAll() {
     lines: (lines.data ?? []) as Row[],
     mothers: (mothers.data ?? []) as Row[],
     traders: (traders.data ?? []) as Row[],
+    bolInvoices: ((bolRecords.data ?? []) as Row[]).filter((r) => r.kind === "invoice"),
+    bolOrders: ((bolRecords.data ?? []) as Row[]).filter((r) => r.kind === "order"),
   };
 }
 
@@ -81,9 +91,10 @@ function FinancePage() {
     })),
   );
   const channels = [...new Set(orders.map((o) => o.store_name ?? o.channel).filter(Boolean))];
-  const sales = orders
-    .filter((o) => o.stage !== "cancelled")
-    .reduce((s, o) => s + (o.amount_cents ?? 0), 0);
+  const bolSales = (d?.bolOrders ?? []).reduce((s, o) => s + (o.amount_cents ?? 0), 0);
+  const sales =
+    orders.filter((o) => o.stage !== "cancelled").reduce((s, o) => s + (o.amount_cents ?? 0), 0) ||
+    bolSales;
   const profit = orders.reduce((s, o) => s + (o.profit_cents ?? 0), 0);
 
   if (q.isLoading) return <Page title="المالية">جارٍ التحميل…</Page>;
@@ -92,7 +103,7 @@ function FinancePage() {
       title="المالية وتصدير الفواتير"
       intro="تصدير فواتير وتقارير مبيعات فقط — لا مطابقة مدفوعات ولا BTW ولا محاسبة. فواتير كل شركة لحالها."
     >
-      <div className="mb-4 grid gap-3 sm:grid-cols-4">
+      <div className="mb-4 grid gap-3 sm:grid-cols-5">
         <Card>
           مبيعات
           <br />
@@ -109,11 +120,56 @@ function FinancePage() {
           <b>{d?.invoices.length ?? 0}</b>
         </Card>
         <Card>
+          فواتير bol
+          <br />
+          <b>{d?.bolInvoices.length ?? 0}</b>
+        </Card>
+        <Card>
           طلبات
           <br />
-          <b>{orders.length}</b>
+          <b>{orders.length || (d?.bolOrders.length ?? 0)}</b>
         </Card>
       </div>
+      <Card className="mb-4">
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="font-semibold">فواتير bol (قراءة فقط من bol)</h2>
+          <Button
+            variant="outline"
+            onClick={() =>
+              download(
+                "bol-invoices.csv",
+                toCsv(
+                  ["invoice_id", "type", "amount_eur", "issue_date"],
+                  (d?.bolInvoices ?? []).map((i) => [
+                    i.external_id,
+                    i.status ?? "",
+                    ((i.amount_cents ?? 0) / 100).toFixed(2),
+                    String(i.occurred_at ?? "").slice(0, 10),
+                  ]),
+                ),
+              )
+            }
+          >
+            تصدير فواتير bol CSV
+          </Button>
+        </div>
+        <Table head={["رقم فاتورة bol", "النوع", "المبلغ", "تاريخ الإصدار", "آخر مزامنة"]}>
+          {(d?.bolInvoices ?? []).length === 0 && (
+            <Empty cols={5} text="لا فواتير bol مسحوبة بعد — المزامنة تسحب آخر 6 أشهر كل دقيقة" />
+          )}
+          {(d?.bolInvoices ?? []).map((i) => (
+            <tr key={i.external_id}>
+              <td className="px-4 py-3" dir="ltr">
+                {i.external_id}
+              </td>
+              <td className="px-4 py-3">{i.status ?? "—"}</td>
+              <td className="px-4 py-3">{eur(i.amount_cents)}</td>
+              <td className="px-4 py-3 text-xs">{String(i.occurred_at ?? "").slice(0, 10)}</td>
+              <td className="px-4 py-3 text-xs">{String(i.synced_at ?? "").slice(0, 16)}</td>
+            </tr>
+          ))}
+        </Table>
+      </Card>
       <Card className="mb-4">
         <div className="mb-3 flex flex-wrap gap-2">
           <h2 className="font-semibold">تقرير مبيعات محدد المدة لكل قناة / تاجر</h2>

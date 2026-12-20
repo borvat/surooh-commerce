@@ -72,7 +72,7 @@ const NAV = [
   { to: "/orders", label: "الطلبات", Icon: ShoppingCart, active: false },
   { to: "/channels", label: "القنوات", Icon: Share2, active: false },
   { to: "/traders", label: "التجار", Icon: Users, active: false },
-  { to: "/finance", label: "التقارير", Icon: BarChart3, active: false },
+  { to: "/finance", label: "المالية والفواتير", Icon: BarChart3, active: false },
   { to: "/settings", label: "الإعدادات", Icon: Settings, active: false },
 ] as const;
 
@@ -111,8 +111,8 @@ const SHORTCUTS = [
   },
   {
     to: "/finance",
-    label: "التقارير",
-    sub: "تحليلات الأداء",
+    label: "المالية والفواتير",
+    sub: "فواتير bol وتقارير المبيعات",
     Icon: BarChart3,
     bg: "#ffedd5",
     fg: "#f97316",

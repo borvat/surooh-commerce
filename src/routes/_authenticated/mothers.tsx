@@ -80,8 +80,12 @@ function asMother(r: Row): MotherLike {
 function MothersPage() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["mothers-study"], queryFn: loadAll });
-  const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState("all");
+  const [search, setSearch] = useState(
+    () => new URLSearchParams(window.location.search).get("search") ?? "",
+  );
+  const [filter, setFilter] = useState(
+    () => new URLSearchParams(window.location.search).get("filter") ?? "all",
+  );
   const [sort, setSort] = useState("created");
   const [store, setStore] = useState("all");
   const [picked, setPicked] = useState<string[]>([]);

@@ -88,8 +88,12 @@ function printPackbons(orders: Row[], lines: Row[]) {
 function OrderFlowPage() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["order-flow"], queryFn: loadAll });
-  const [stage, setStage] = useState<OrderStage>("new");
-  const [search, setSearch] = useState("");
+  const [stage, setStage] = useState<OrderStage>(
+    () => (new URLSearchParams(window.location.search).get("stage") as OrderStage) || "new",
+  );
+  const [search, setSearch] = useState(
+    () => new URLSearchParams(window.location.search).get("search") ?? "",
+  );
   const [picked, setPicked] = useState<string[]>([]);
   const [pkg, setPkg] = useState("pakket");
   const [period, setPeriod] = useState<SalesPeriod>("today");

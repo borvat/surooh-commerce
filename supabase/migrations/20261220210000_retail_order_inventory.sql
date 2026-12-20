@@ -155,4 +155,3 @@ begin
 end $$;
 revoke all on function public.shipping_details(uuid,uuid,jsonb), public.retry_retail_reservation(uuid,uuid) from public,anon;
 grant execute on function public.shipping_details(uuid,uuid,jsonb), public.retry_retail_reservation(uuid,uuid) to authenticated;
-

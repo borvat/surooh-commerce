@@ -123,4 +123,3 @@ revoke all on function public.can_operate(uuid),public.can_purchase(uuid),public
 grant execute on function public.can_operate(uuid),public.can_purchase(uuid),public.apply_location_delta(uuid,uuid,integer,text,text,uuid),
  public.receive_goods(uuid,uuid,jsonb),public.mother_transition(uuid,text,text,text) to authenticated;
 revoke all on function public.update_child_recipe() from public,anon,authenticated;
-

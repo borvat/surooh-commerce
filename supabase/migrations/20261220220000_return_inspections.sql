@@ -59,4 +59,3 @@ begin
 end $$;
 revoke all on function public.inspect_retail_return(uuid,text,text) from public,anon;
 grant execute on function public.inspect_retail_return(uuid,text,text) to authenticated;
-

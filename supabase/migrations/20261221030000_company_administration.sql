@@ -160,4 +160,3 @@ begin
 end $$;
 revoke all on function public.set_personal_details(text) from public,anon;
 grant execute on function public.set_personal_details(text) to authenticated;
-

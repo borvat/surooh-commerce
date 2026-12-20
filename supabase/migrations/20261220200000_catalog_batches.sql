@@ -110,4 +110,3 @@ begin
 end $$;
 revoke all on function public.catalog_action(uuid,text,jsonb), public.catalog_batch(uuid,uuid[],text) from public,anon;
 grant execute on function public.catalog_action(uuid,text,jsonb), public.catalog_batch(uuid,uuid[],text) to authenticated;
-

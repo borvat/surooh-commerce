@@ -129,4 +129,3 @@ create trigger inspected_document after insert on public.return_inspections
  for each row execute function public.document_for_inspection();
 revoke all on function public.save_document(uuid,uuid,text,text,text,int,jsonb),public.document_for_manual_order(),
  public.document_for_retail_order(),public.document_for_inspection() from public,anon,authenticated,service_role;
-

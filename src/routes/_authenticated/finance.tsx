@@ -1,321 +1,379 @@
-import { useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import {
+  BadgePercent,
+  Building2,
+  CircleDollarSign,
+  Coins,
+  FileDown,
+  Layers3,
+  RotateCcw,
+  Truck,
+  Wallet,
+} from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { Page, Card, Table, Empty } from "@/components/app/page";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { aggregateByMother, periodStart, toCsv, type SalesPeriod } from "@/lib/warehouse-study";
-
-const db = supabase as unknown as {
-  rpc: (n: string) => Promise<{ data: string | null; error: { message: string } | null }>;
-  from: (t: string) => any; // eslint-disable-line @typescript-eslint/no-explicit-any
-};
-type Row = any; // eslint-disable-line @typescript-eslint/no-explicit-any
-const eur = (v?: number | null) => `€${((v ?? 0) / 100).toFixed(2)}`;
-
+import { useMe } from "@/lib/auth";
+import { useMarket, useSource } from "@/lib/commerce-queries";
+import { useFilters } from "@/lib/commerce-ui";
+import { localDate, euro } from "@/lib/commerce";
+import { financialReport, amountCell } from "@/lib/finance-report";
+import { periods, civilDay } from "@/lib/order-view";
+import {
+  Btn,
+  EmptyState,
+  FileExport,
+  Jump,
+  Notice,
+  Pages,
+  Panel,
+  SourceHealth,
+  Stat,
+} from "@/components/commerce/kit";
+import { SelectFilter } from "@/components/commerce/fields";
+import { usePages } from "@/components/commerce/ui-tools";
+import { DailyChart, Costs, Income } from "@/components/commerce/finance/charts";
+import { Invoices } from "@/components/commerce/finance/invoices";
 export const Route = createFileRoute("/_authenticated/finance")({
-  head: () => ({ meta: [{ title: "المالية وتصدير الفواتير · QNAN" }] }),
-  component: FinancePage,
+  head: () => ({ meta: [{ title: "المالية والفواتير · سروح كومرسي" }] }),
+  component: Finance,
 });
-
-async function loadAll() {
-  const { data: orgId, error } = await db.rpc("current_org_id");
-  if (error) throw new Error(error.message);
-  const [inv, orders, lines, mothers, traders, bolRecords] = await Promise.all([
-    db
-      .from("vat_invoices")
-      .select("*")
-      .eq("organization_id", orgId)
-      .order("created_at", { ascending: false })
-      .limit(2000),
-    db.from("order_workflow").select("*").eq("organization_id", orgId).limit(2000),
-    db.from("order_workflow_lines").select("*").eq("organization_id", orgId).limit(5000),
-    db.from("mother_products").select("id,name,sku,platform_code").eq("organization_id", orgId),
-    db.from("suppliers").select("id,name").eq("organization_id", orgId),
-    // bol invoices/orders pulled read-only via the internal MCP. RLS scope
-    // only (no single-org filter): general admin sees IBBO+QNAN together.
-    db
-      .from("bol_readonly_records")
-      .select("kind,external_id,status,amount_cents,occurred_at,raw,synced_at")
-      .in("kind", ["invoice", "order"])
-      .order("occurred_at", { ascending: false })
-      .limit(2000),
-  ]);
-  return {
-    invoices: (inv.data ?? []) as Row[],
-    orders: (orders.data ?? []) as Row[],
-    lines: (lines.data ?? []) as Row[],
-    mothers: (mothers.data ?? []) as Row[],
-    traders: (traders.data ?? []) as Row[],
-    bolInvoices: ((bolRecords.data ?? []) as Row[]).filter((r) => r.kind === "invoice"),
-    bolOrders: ((bolRecords.data ?? []) as Row[]).filter((r) => r.kind === "order"),
-  };
-}
-
-function download(name: string, csv: string) {
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-  a.download = name;
-  a.click();
-}
-
-function FinancePage() {
-  const q = useQuery({ queryKey: ["finance-study"], queryFn: loadAll });
-  const [period, setPeriod] = useState<SalesPeriod>("month30");
-  const [channel, setChannel] = useState("all");
-  const [trader, setTrader] = useState("all");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
-  const d = q.data;
-  const orders = useMemo(() => d?.orders ?? [], [d]);
-  const lines = useMemo(() => d?.lines ?? [], [d]);
-  const orderById = useMemo(() => new Map(orders.map((o) => [o.id, o])), [orders]);
-  const start = from ? new Date(from) : periodStart(period);
-  const end = to ? new Date(to) : new Date();
-  const reportLines = lines.filter((l) => {
-    const o = orderById.get(l.workflow_id);
-    const when = new Date(l.created_at);
-    return (
-      when >= start &&
-      when <= end &&
-      (channel === "all" || (o?.store_name ?? o?.channel) === channel) &&
-      (trader === "all" || l.trader_id === trader)
-    );
-  });
-  const report = aggregateByMother(
-    reportLines.map((l) => ({
-      motherId: l.mother_id ?? l.product_name,
-      quantity: l.final_pieces ?? l.order_qty * l.pieces_per_offer,
-      amountCents: l.amount_cents,
-    })),
+function Finance() {
+  const { data: me } = useMe(),
+    market = useMarket(),
+    f = useFilters();
+  const inspections = useSource("inspections", () =>
+    supabase.from("return_inspections").select("*").order("id"),
   );
-  const channels = [...new Set(orders.map((o) => o.store_name ?? o.channel).filter(Boolean))];
-  const bolSales = (d?.bolOrders ?? []).reduce((s, o) => s + (o.amount_cents ?? 0), 0);
-  const sales =
-    orders.filter((o) => o.stage !== "cancelled").reduce((s, o) => s + (o.amount_cents ?? 0), 0) ||
-    bolSales;
-  const profit = orders.reduce((s, o) => s + (o.profit_cents ?? 0), 0);
-
-  if (q.isLoading) return <Page title="المالية">جارٍ التحميل…</Page>;
+  const vendors = useSource("suppliers", () =>
+    supabase.from("suppliers").select("*").order("name").order("id"),
+  );
+  const org = f.get("org"),
+    channel = f.get("channel"),
+    period = f.get("period", "month30"),
+    mother = f.get("mother"),
+    from = f.get("from"),
+    to = f.get("to"),
+    trader = f.get("trader");
+  const companies = me?.companies.filter((c) => c.sections?.includes("المالية")) ?? [];
+  const allowed = new Set(companies.map((c) => c.id));
+  const channels = (market.channels.data ?? []).filter(
+    (c) => c.organization_id && allowed.has(c.organization_id) && !c.is_demo,
+  );
+  const rows = market.sales.all.filter(
+    (o) => allowed.has(o.org) && (!channel || channel === o.channel),
+  );
+  const report = financialReport(rows, inspections.data ?? [], {
+    period,
+    org,
+    from,
+    to,
+    trader,
+    mother,
+  });
+  const pages = usePages(report.products, f.key, 7);
+  const scope = channels.filter(
+    (c) =>
+      c.provider === "bol" && (!org || c.organization_id === org) && (!channel || c.id === channel),
+  );
+  const unknown = scope.filter((c) => !c.last_order_sync_at);
+  const partial = scope.filter(
+    (c) => c.sync_status === "partial" || c.sync_status === "error" || c.status === "paused",
+  );
+  const sources = [...market.sources, inspections, vendors];
+  const blocked = companies.some((c) => (!org || c.id === org) && !c.sections?.includes("الطلبات"));
+  const valid = report.start < report.end && (!org || allowed.has(org));
+  const ready = valid && !blocked && sources.every((s) => !!s.data) && !unknown.length;
+  const val = (amount: number | null) => (ready ? euro(amount) : "غير مثبت");
+  const range = localDate(report.start) + " – " + localDate(new Date(+report.end - 1));
+  const filters = [
+    ["today", periods.today],
+    ["week", periods.week],
+    ["month30", periods.month30],
+    ["year", periods.year],
+    ["days360", periods.days360],
+  ] as const;
+  const products = market.catalog.items.filter(
+    (m) => (!org || m.organization_id === org) && allowed.has(m.organization_id),
+  );
   return (
-    <Page
-      title="المالية وتصدير الفواتير"
-      intro="تصدير فواتير وتقارير مبيعات فقط — لا مطابقة مدفوعات ولا BTW ولا محاسبة. فواتير كل شركة لحالها."
-    >
-      <div className="mb-4 grid gap-3 sm:grid-cols-5">
-        <Card>
-          مبيعات
-          <br />
-          <b>{eur(sales)}</b>
-        </Card>
-        <Card>
-          ربح مسجل
-          <br />
-          <b>{eur(profit)}</b>
-        </Card>
-        <Card>
-          فواتير صادرة
-          <br />
-          <b>{d?.invoices.length ?? 0}</b>
-        </Card>
-        <Card>
-          فواتير bol
-          <br />
-          <b>{d?.bolInvoices.length ?? 0}</b>
-        </Card>
-        <Card>
-          طلبات
-          <br />
-          <b>{orders.length || (d?.bolOrders.length ?? 0)}</b>
-        </Card>
-      </div>
-      <Card className="mb-4">
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="font-semibold">فواتير bol (قراءة فقط من bol)</h2>
-          <Button
-            variant="outline"
-            onClick={() =>
-              download(
-                "bol-invoices.csv",
-                toCsv(
-                  ["invoice_id", "type", "amount_eur", "issue_date"],
-                  (d?.bolInvoices ?? []).map((i) => [
-                    i.external_id,
-                    i.status ?? "",
-                    ((i.amount_cents ?? 0) / 100).toFixed(2),
-                    String(i.occurred_at ?? "").slice(0, 10),
-                  ]),
-                ),
-              )
-            }
-          >
-            تصدير فواتير bol CSV
-          </Button>
+    <div className="stack finance-page">
+      <SourceHealth sources={sources} />
+      <div className="toolbar">
+        <div className="controls">
+          <div className="chips">
+            {filters.map(([id, text]) => (
+              <button
+                key={id}
+                aria-pressed={!from && !to && period === id}
+                onClick={() => f.update({ period: id, from: "", to: "" })}
+              >
+                {text}
+              </button>
+            ))}
+          </div>
         </div>
-        <Table head={["رقم فاتورة bol", "النوع", "المبلغ", "تاريخ الإصدار", "آخر مزامنة"]}>
-          {(d?.bolInvoices ?? []).length === 0 && (
-            <Empty cols={5} text="لا فواتير bol مسحوبة بعد — المزامنة تسحب آخر 6 أشهر كل دقيقة" />
-          )}
-          {(d?.bolInvoices ?? []).map((i) => (
-            <tr key={i.external_id}>
-              <td className="px-4 py-3" dir="ltr">
-                {i.external_id}
-              </td>
-              <td className="px-4 py-3">{i.status ?? "—"}</td>
-              <td className="px-4 py-3">{eur(i.amount_cents)}</td>
-              <td className="px-4 py-3 text-xs">{String(i.occurred_at ?? "").slice(0, 10)}</td>
-              <td className="px-4 py-3 text-xs">{String(i.synced_at ?? "").slice(0, 16)}</td>
-            </tr>
-          ))}
-        </Table>
-      </Card>
-      <Card className="mb-4">
-        <div className="mb-3 flex flex-wrap gap-2">
-          <h2 className="font-semibold">تقرير مبيعات محدد المدة لكل قناة / تاجر</h2>
-          {(
-            [
-              ["today", "اليوم"],
-              ["week", "أسبوع"],
-              ["month30", "30 يوم"],
-              ["year", "هذا العام"],
-              ["days360", "360 يوم"],
-            ] as [SalesPeriod, string][]
-          ).map(([k, l]) => (
-            <Button
-              key={k}
-              size="sm"
-              variant={period === k ? "default" : "outline"}
-              onClick={() => setPeriod(k)}
-            >
-              {l}
-            </Button>
-          ))}
-          <Input
-            type="date"
-            className="max-w-40"
-            value={from}
-            onChange={(e) => setFrom(e.target.value)}
-          />
-          <Input
-            type="date"
-            className="max-w-40"
-            value={to}
-            onChange={(e) => setTo(e.target.value)}
-          />
-          <select
-            className="rounded-md border px-2"
-            value={channel}
-            onChange={(e) => setChannel(e.target.value)}
-          >
-            <option value="all">كل القنوات</option>
-            {channels.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
-          <select
-            className="rounded-md border px-2"
-            value={trader}
-            onChange={(e) => setTrader(e.target.value)}
-          >
-            <option value="all">كل التجار</option>
-            {(d?.traders ?? []).map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
-              </option>
-            ))}
-          </select>
-          <Button
-            variant="outline"
-            onClick={() =>
-              download(
-                "sales-report.csv",
-                toCsv(
-                  ["platform_code", "mother", "quantity", "amount_eur"],
-                  report.map((r) => {
-                    const m = (d?.mothers ?? []).find((x) => x.id === r.motherId);
-                    return [
-                      m?.platform_code ?? "",
-                      m?.name ?? r.motherId,
-                      r.quantity,
-                      (r.amountCents / 100).toFixed(2),
-                    ];
-                  }),
-                ),
-              )
+        <div className="controls">
+          <Btn onClick={() => document.getElementById("invoices")?.scrollIntoView()}>
+            <FileDown size={16} />
+            الفواتير
+          </Btn>
+          <FileExport
+            name="sales-by-mother"
+            headers={[
+              "الرقم",
+              "الأمية",
+              "الوحدات",
+              "القطع",
+              "المبيعات EUR",
+              "الشراء",
+              "العمولة",
+              "الشحن",
+              "المرتجعات",
+              "استرداد تكلفة",
+              "الربح",
+              "المدة",
+            ]}
+            rows={
+              ready
+                ? report.products.map((r) => [
+                    r.code,
+                    r.name,
+                    r.units,
+                    r.pieces ?? "غير مثبت",
+                    ...[
+                      r.amount,
+                      r.purchase,
+                      r.commission,
+                      r.shipping,
+                      r.refunded,
+                      r.recovered,
+                      r.profit,
+                    ].map(amountCell),
+                    range,
+                  ])
+                : []
             }
           >
             تصدير التقرير
-          </Button>
+          </FileExport>
         </div>
-        <Table head={["الأمية", "رقم المنصة", "الكمية (مجمعة من الأمية)", "المبلغ"]}>
-          {report.length === 0 && <Empty cols={4} text="لا مبيعات بهذه المدة/القناة" />}
-          {report.map((r) => {
-            const m = (d?.mothers ?? []).find((x) => x.id === r.motherId);
-            return (
-              <tr key={r.motherId}>
-                <td className="px-4 py-3">{m?.name ?? r.motherId}</td>
-                <td className="px-4 py-3" dir="ltr">
-                  {m?.platform_code ?? "—"}
-                </td>
-                <td className="px-4 py-3 font-semibold">{r.quantity}</td>
-                <td className="px-4 py-3">{eur(r.amountCents)}</td>
-              </tr>
-            );
-          })}
-        </Table>
-      </Card>
-      <Card>
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="font-semibold">الفواتير الصادرة</h2>
-          <Button
-            variant="outline"
-            onClick={() =>
-              download(
-                "invoices.csv",
-                toCsv(
-                  [
-                    "number",
-                    "seller_account",
-                    "country",
-                    "net_eur",
-                    "vat_eur",
-                    "gross_eur",
-                    "created_at",
-                  ],
-                  (d?.invoices ?? []).map((i) => [
-                    i.number,
-                    i.seller_account,
-                    i.country,
-                    (i.net_cents / 100).toFixed(2),
-                    (i.vat_cents / 100).toFixed(2),
-                    (i.gross_cents / 100).toFixed(2),
-                    i.created_at,
-                  ]),
-                ),
-              )
-            }
-          >
-            تصدير فواتير CSV
-          </Button>
-        </div>
-        <Table head={["رقم", "حساب/شركة", "بلد", "صافي", "ضريبة", "إجمالي", "تاريخ"]}>
-          {(d?.invoices ?? []).length === 0 && <Empty cols={7} text="لا فواتير صادرة بعد" />}
-          {(d?.invoices ?? []).map((i) => (
-            <tr key={i.id}>
-              <td className="px-4 py-3">{i.number}</td>
-              <td className="px-4 py-3">{i.seller_account}</td>
-              <td className="px-4 py-3">{i.country}</td>
-              <td className="px-4 py-3">{eur(i.net_cents)}</td>
-              <td className="px-4 py-3">{eur(i.vat_cents)}</td>
-              <td className="px-4 py-3">{eur(i.gross_cents)}</td>
-              <td className="px-4 py-3 text-xs">{String(i.created_at).slice(0, 10)}</td>
-            </tr>
-          ))}
-        </Table>
-      </Card>
-    </Page>
+      </div>
+      <div className="stats">
+        <Stat
+          title="إجمالي المبيعات"
+          value={val(report.amount)}
+          icon={CircleDollarSign}
+          foot={ready ? report.orders.length + " طلب" : "بانتظار التحقق"}
+        />
+        <Stat
+          title="صافي الربح"
+          value={val(report.profit)}
+          icon={Wallet}
+          color={report.profit != null && report.profit < 0 ? "red" : "green"}
+          foot={ready && report.profit != null ? "بعد خصم المرتجعات" : "التكاليف غير مكتملة"}
+        />
+        <Stat
+          title="إجمالي المصاريف"
+          value={val(report.expense)}
+          icon={Coins}
+          color="amber"
+          foot="شراء وعمولات وشحن"
+        />
+        <Stat
+          title="العمولات"
+          value={val(report.commission)}
+          icon={BadgePercent}
+          color="violet"
+          foot="على المبيعات"
+        />
+        <Stat
+          title="تكاليف الشحن"
+          value={val(report.shipping)}
+          icon={Truck}
+          color="blue"
+          foot="وفق التكلفة المسجلة"
+        />
+        <Stat
+          title="المرتجعات"
+          value={val(report.refunded)}
+          icon={RotateCcw}
+          color="red"
+          foot="بعد الفحص"
+        />
+      </div>
+      <div className="filters finance-filters">
+        <SelectFilter
+          label="الشركة"
+          value={org}
+          change={(org) => f.update({ org, channel: "", trader: "", mother: "" })}
+          options={companies.map((c) => [c.id, c.name])}
+        />
+        <SelectFilter
+          label="القناة"
+          value={channel}
+          change={(channel) => f.update({ channel })}
+          options={[
+            ["manual", "يدوي"],
+            ...channels
+              .filter((c) => c.id && (!org || c.organization_id === org))
+              .map((c) => [c.id!, c.store_name || c.name || "bol"] as const),
+          ]}
+        />
+        <SelectFilter
+          label="التاجر"
+          value={trader}
+          change={(trader) => f.update({ trader })}
+          options={(vendors.data ?? [])
+            .filter((v) => allowed.has(v.organization_id) && (!org || v.organization_id === org))
+            .map((v) => [v.id, v.name])}
+        />
+        <SelectFilter
+          label="الأمية"
+          value={mother}
+          change={(mother) => f.update({ mother })}
+          options={products.map((m) => [m.id, m.name])}
+        />
+        <label>
+          من{" "}
+          <input
+            aria-label="من تاريخ"
+            type="date"
+            value={from || civilDay(report.start)}
+            max={to || civilDay(new Date())}
+            onChange={(e) => f.update({ from: e.target.value })}
+          />
+        </label>
+        <label>
+          إلى{" "}
+          <input
+            aria-label="إلى تاريخ"
+            type="date"
+            value={to || civilDay(new Date())}
+            min={from}
+            onChange={(e) => f.update({ to: e.target.value })}
+          />
+        </label>
+      </div>
+      {!valid && <Notice color="red">راجع الفترة المحددة والشركة.</Notice>}
+      {blocked && (
+        <Notice color="amber">
+          يحتاج تقرير المبيعات وصولًا للطلبات ضمن جميع الشركات المحددة. تصدير الفواتير متاح حسب
+          صلاحيتك.
+        </Notice>
+      )}
+      {[...new Set([...unknown, ...partial])].map((c) => (
+        <Notice key={c.id} color="amber">
+          {c.store_name} ·{" "}
+          {c.last_order_sync_at
+            ? "آخر قراءة للطلبات " + localDate(c.last_order_sync_at, true)
+            : "بانتظار قراءة الطلبات"}{" "}
+          · {c.sync_error ?? (c.status === "paused" ? "المتجر موقوف" : "التقرير يحتاج مراجعة")}
+        </Notice>
+      ))}
+      {ready && (
+        <>
+          <div className="split finance-pair">
+            <Costs report={report} />
+            <DailyChart rows={report.daily} />
+          </div>
+          <div className="split split-even finance-pair">
+            <Income report={report} />
+            <Panel title="أداء الشركات" icon={Building2} hint={range}>
+              {report.channels.length ? (
+                <div className="company-bars">
+                  {report.channels.map((c) => (
+                    <button
+                      key={c.key}
+                      onClick={() => f.update({ org: c.org, channel: c.channel })}
+                    >
+                      <span>
+                        <b>{c.store}</b>
+                        <small>{companies.find((x) => x.id === c.org)?.name}</small>
+                      </span>
+                      <i>
+                        <i
+                          style={{
+                            width:
+                              report.amount && c.amount
+                                ? Math.max(0, (100 * c.amount) / report.amount) + "%"
+                                : "0%",
+                          }}
+                        />
+                      </i>
+                      <b>{euro(c.amount)}</b>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <EmptyState>لا مبيعات لهذه الفترة.</EmptyState>
+              )}
+            </Panel>
+          </div>
+        </>
+      )}
+      <Invoices channel={channel} channels={channels} org={org} />
+      {ready && (
+        <Panel
+          title="تقرير المبيعات حسب الأمية"
+          icon={Layers3}
+          hint={range + " · " + report.products.length + " أمية"}
+        >
+          {pages.visible.length ? (
+            <>
+              <div className="scroller">
+                <table className="data">
+                  <thead>
+                    <tr>
+                      {[
+                        "الأمية",
+                        "القطع",
+                        "المبيعات",
+                        "الشراء",
+                        "العمولات",
+                        "الشحن",
+                        "المرتجعات",
+                        "صافي الربح",
+                      ].map((h) => (
+                        <th key={h}>{h}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pages.visible.map((r) => (
+                      <tr key={r.key}>
+                        <td>
+                          {market.catalog.byId.has(r.key) ? (
+                            <Jump className="text-btn" href={"/mothers?item=" + r.key}>
+                              {r.name}
+                            </Jump>
+                          ) : (
+                            r.name
+                          )}
+                        </td>
+                        <td>{r.pieces ?? "—"}</td>
+                        <td>{euro(r.amount)}</td>
+                        <td>{euro(r.purchase)}</td>
+                        <td>{euro(r.commission)}</td>
+                        <td>{euro(r.shipping)}</td>
+                        <td>{euro(r.refunded)}</td>
+                        <td className={r.profit == null ? "muted" : r.profit < 0 ? "bad" : "good"}>
+                          {euro(r.profit)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <Pages {...pages.controls} />
+            </>
+          ) : (
+            <EmptyState>لا منتجات مباعة ضمن التصفية.</EmptyState>
+          )}
+        </Panel>
+      )}
+      <small className="muted">
+        تُحسب المبيعات يوم الطلب والمرتجعات يوم الفحص بتوقيت أمستردام. الصالح يعيد تكلفة الشراء. هذه
+        تقارير تشغيلية، والمحاسبة الضريبية ومطابقة المدفوعات مؤجّلتان.
+      </small>
+    </div>
   );
 }

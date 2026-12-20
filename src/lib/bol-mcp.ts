@@ -202,6 +202,12 @@ export function buildBolMcpRequest(
   args: Record<string, unknown> = {},
 ): BolMcpRequest {
   assertBolMcpReadOnly(tool);
+  if (
+    tool === "list_orders" &&
+    args["status"] != null &&
+    !["ALL", "OPEN", "SHIPPED"].includes(String(args["status"]))
+  )
+    throw new Error("Unsupported bol list status");
   const template = PATHS[tool];
   if (!template) throw new Error(`bol MCP: لا مسار معروف للأداة ${tool}`);
   const rest: Record<string, unknown> = { ...args };

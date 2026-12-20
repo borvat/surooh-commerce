@@ -5,7 +5,15 @@
 // network traffic. Credentials are the channel's own encrypted bol login,
 // decrypted server-side exactly like the rest of the platform.
 import { buildBolMcpRequest } from "./bol-mcp";
-import { bolOrderAmountCents } from "./bol-order-items";
+import {
+  bolOrderAmountCents,
+  groupOrderPages,
+  mergeOrderItems,
+  orderState,
+  type BolOrderItem,
+  type ListedOrder,
+  type OrderListStatus,
+} from "./bol-order-items";
 
 const API = "https://api.bol.com";
 const V10_JSON = "application/vnd.retailer.v10+json";
@@ -99,6 +107,7 @@ export type BolMcpRecord = {
 };
 
 export type BolMcpPull = {
+  ordersComplete: boolean;
   retailer: Record<string, unknown> | null;
   records: BolMcpRecord[];
   inventory: Record<string, unknown>[];
@@ -109,6 +118,28 @@ const cents = (v: unknown): number | null =>
   typeof v === "number" && Number.isFinite(v) ? Math.round(v * 100) : null;
 
 const isoDay = (d: Date) => d.toISOString().slice(0, 10);
+
+// Never turn a truncated or malformed response into an apparent sale or cancellation.
+function validOrder(order: ListedOrder) {
+  return (
+    !!order?.orderId &&
+    Array.isArray(order.orderItems) &&
+    order.orderItems.length > 0 &&
+    order.orderItems.every((item) => {
+      const { quantity, quantityShipped = 0, quantityCancelled = 0 } = item ?? {};
+      return (
+        typeof quantity === "number" &&
+        Number.isSafeInteger(quantity) &&
+        quantity > 0 &&
+        Number.isSafeInteger(quantityShipped) &&
+        quantityShipped >= 0 &&
+        Number.isSafeInteger(quantityCancelled) &&
+        quantityCancelled >= 0 &&
+        quantityShipped + quantityCancelled <= quantity
+      );
+    })
+  );
+}
 
 /**
  * Pull everything home reads, directly through the internal MCP read tools:
@@ -129,6 +160,8 @@ export async function pullBolMcpReadonly(
      * payload over the stored DETAIL raw, erasing unitPrice/title —
      * best-sellers lost their values and ranks scrambled every run. */
     knownOrderItems?: Map<string, unknown[]>;
+    knownOpenIds?: Set<string>;
+    knownDates?: Map<string, string>;
   } = {},
 ): Promise<BolMcpPull> {
   // Auto runs every minute: heavy/rare sources rotate instead of all
@@ -146,6 +179,12 @@ export async function pullBolMcpReadonly(
   const inventory: Record<string, unknown>[] = [];
   const errors: string[] = [];
   let retailer: Record<string, unknown> | null = null;
+  let ordersComplete = false;
+  // Avoid exposing upstream payloads (including customer data) in run logs.
+  const orderError = (source: string, error: unknown) => {
+    const status = error instanceof Error ? error.message.match(/\[\d{3}\]/)?.[0] : null;
+    errors.push("orders " + source + ": " + (status ?? "incomplete response"));
+  };
   const call = <T>(tool: string, args?: Record<string, unknown>) =>
     callBolMcpTool<T>(token, tool, args, fetchFn);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -161,99 +200,127 @@ export async function pullBolMcpReadonly(
     [
       "orders",
       async () => {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const listed: { o: any; status: string }[] = [];
-        // CANCELLED too (recent pages): an order cancelled after we
-        // stored it OPEN otherwise stayed open/sold forever at home.
-        for (const status of ["OPEN", "SHIPPED", "CANCELLED"]) {
-          // No page cap cutting open orders off: page until bol
-          // returns a short page (safety bound only).
-          const maxPage = status === "CANCELLED" ? (full ? 20 : 3) : 200;
-          for (let page = 1; page <= maxPage; page++) {
-            // fulfilment-method defaults to FBR on bol: without ALL,
-            // FBB open orders never arrive (Sam: seller dashboard 122
-            // open vs platform 121, 2026-12-20).
-            const j = await call("list_orders", { page, status, fulfilmentMethod: "ALL" });
-            const orders = rows(j, "orders");
-            for (const o of orders) if (o.orderId) listed.push({ o, status });
-            if (orders.length < 50) break;
+        const startErrors = errors.length;
+        const listed: { order: ListedOrder; status: OrderListStatus }[] = [];
+        const open = new Set<string>();
+        let openComplete = false;
+        // CANCELLED is not a v10 listing status. Read cancellations on
+        // ALL and inspect line quantities, including mixed-status orders.
+        for (const status of ["OPEN", "SHIPPED", "ALL"] as const) {
+          try {
+            const visited = new Set<string>();
+            for (let page = 1; ; page++) {
+              if (page > 200) throw new Error("Page limit reached");
+              const result = await call<{ orders?: ListedOrder[] }>("list_orders", {
+                page,
+                status,
+                fulfilmentMethod: "ALL",
+              });
+              if (!Array.isArray(result?.orders)) throw new Error("Missing orders array");
+              const orders = result.orders;
+              const signature = JSON.stringify(orders.map((o) => o?.orderId));
+              if (visited.has(signature)) throw new Error("Repeated page");
+              visited.add(signature);
+              for (const order of orders) {
+                if (!validOrder(order)) {
+                  orderError(status, new Error("Incomplete order"));
+                  continue;
+                }
+                listed.push({ order, status });
+                if (status === "OPEN") open.add(String(order.orderId));
+              }
+              if (orders.length < 50) break;
+            }
+            if (status === "OPEN") openComplete = errors.length === startErrors;
+          } catch (error) {
+            orderError(status, error);
+            if (errors.at(-1)?.includes("[429]")) break;
           }
         }
-        // One entry per order: during OPEN->SHIPPED/CANCELLED
-        // transition bol can list it under both; two records with
-        // the same conflict key in one upsert chunk error out
-        // ("cannot affect row a second time") and lose the chunk.
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const byOrder = new Map<string, { o: any; status: string }>();
-        for (const e of listed) {
-          const id = String(e.o.orderId);
-          const cur = byOrder.get(id);
-          if (!cur || cur.status === "OPEN") byOrder.set(id, e);
-        }
-        const unique = [...byOrder.values()];
-        unique.sort((a, b) =>
-          String(b.o.orderPlacedDateTime ?? "").localeCompare(
-            String(a.o.orderPlacedDateTime ?? ""),
-          ),
+        const unique = groupOrderPages(listed);
+        const seen = new Set(unique.map((o) => o.orderId));
+        // An order can age out of the list. Only a fresh detail may
+        // close it. Absence, timeouts and failed pages never cancel it.
+        const missing = openComplete
+          ? [...(opts.knownOpenIds ?? [])].filter((id) => !seen.has(id))
+          : [];
+        const known = (id: string) => (opts.knownOrderItems?.get(id) ?? []) as BolOrderItem[];
+        // A stored order total is not evidence that the unit amounts
+        // survived an earlier list-only refresh. Repair those lines too.
+        const need = unique.filter(
+          (o) =>
+            bolOrderAmountCents(mergeOrderItems(known(o.orderId), o.orderItems ?? [], false)) ==
+            null,
         );
-        // List items carry no unitPrice/title; detail does. Newest first.
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const detailed = new Map<string, any>();
-        // Detail only for orders with no priced items anywhere:
-        // unknown amount, or stored raw already erased to the bare
-        // list payload by the pre-fix sync (amount known, items
-        // unpriced — best-seller values stay lost until refetched,
-        // newest first so today's orders recover first). Refetching
-        // every detail every minute made runs outlast their interval.
-        const need = unique
-          .filter(({ o }) => {
-            if (bolOrderAmountCents(o.orderItems) != null) return false;
-            const id = String(o.orderId);
-            if (!knownOrderAmounts.has(id)) return true;
-            const known = opts.knownOrderItems?.get(id) as
-              Parameters<typeof bolOrderAmountCents>[0] | undefined;
-            return bolOrderAmountCents(known) == null;
-          })
-          .slice(0, 50);
-        for (let i = 0; i < need.length; i += 2) {
+        const detailIds = [
+          ...missing.slice(0, 10),
+          ...need.map((o) => o.orderId),
+          ...missing.slice(10),
+        ].slice(0, 50);
+        if (missing.length + need.length > detailIds.length)
+          errors.push(
+            "orders: " +
+              (missing.length + need.length - detailIds.length) +
+              " تفاصيل بانتظار الدفعة التالية",
+          );
+        const detailed = new Map<string, ListedOrder>();
+        for (let i = 0; i < detailIds.length; i += 2) {
+          if (errors.slice(startErrors).some((e) => e.includes("[429]"))) break;
           await Promise.all(
-            need.slice(i, i + 2).map(async ({ o }) => {
+            detailIds.slice(i, i + 2).map(async (id) => {
               try {
-                detailed.set(
-                  String(o.orderId),
-                  await call("get_order", { orderId: String(o.orderId) }),
-                );
+                const order = await call<ListedOrder>("get_order", { orderId: id });
+                if (!validOrder(order) || String(order.orderId) !== id)
+                  throw new Error("Invalid order detail");
+                detailed.set(id, order);
+                if (!seen.has(id)) unique.push(order);
               } catch (e) {
-                errors.push(
-                  `get_order ${o.orderId}: ${e instanceof Error ? e.message : String(e)}`,
-                );
+                orderError("get_order", e);
               }
             }),
           );
         }
-        for (const { o, status } of unique) {
-          const detail = detailed.get(String(o.orderId));
-          // Preserve stored detail items when this run skipped the
-          // detail fetch: upserting the bare list payload erased
-          // unitPrice/title from raw and best-sellers lost values.
-          const knownItems = opts.knownOrderItems?.get(String(o.orderId));
-          const raw = detail?.orderItems?.length
-            ? { ...o, ...detail }
-            : knownItems?.length && bolOrderAmountCents(o.orderItems) == null
-              ? { ...o, orderItems: knownItems }
-              : o;
+        for (const o of unique) {
+          const id = String(o.orderId);
+          const detail = detailed.get(id);
+          // Fresh detail wins. Keep historical unit prices/title only for
+          // matching lines; cancelled and shipped quantities stay current.
+          let items = mergeOrderItems(known(id), o.orderItems ?? [], true);
+          if (detail) items = mergeOrderItems(items, detail.orderItems ?? [], false);
+          if (!items.length) {
+            errors.push("orders: missing line details");
+            continue;
+          }
+          if (!openComplete && opts.knownOpenIds?.has(id) && !detail && !open.has(id)) continue;
+          // Store only fields used by the order and home views, never
+          // persist the shipping or billing contacts from a detail.
+          const at =
+            detail?.orderPlacedDateTime ??
+            detail?.dateTimeOrderPlaced ??
+            o.orderPlacedDateTime ??
+            o.dateTimeOrderPlaced ??
+            opts.knownDates?.get(id);
+          if (!at || !Number.isFinite(Date.parse(at))) {
+            errors.push("orders: missing order date");
+            continue;
+          }
+          const raw = { orderId: id, orderPlacedDateTime: at, orderItems: items };
+          const amount = bolOrderAmountCents(items);
+          if (amount == null && !errors.some((e) => e.startsWith("orders: ")))
+            errors.push("orders: مبالغ بعض البنود غير مثبتة");
+          const status = orderState(items);
           records.push({
             kind: "order",
-            externalId: String(o.orderId),
+            externalId: id,
             status,
             amountCents:
-              bolOrderAmountCents(raw.orderItems) ??
-              knownOrderAmounts.get(String(o.orderId)) ??
-              null,
-            occurredAt: raw.orderPlacedDateTime ?? o.orderPlacedDateTime ?? null,
+              amount ??
+              (items.some((i) => i.quantityCancelled) ? null : (knownOrderAmounts.get(id) ?? null)),
+            occurredAt: raw.orderPlacedDateTime,
             raw,
           });
         }
+        ordersComplete = errors.length === startErrors;
       },
     ],
     [
@@ -360,8 +427,9 @@ export async function pullBolMcpReadonly(
     try {
       await run();
     } catch (e) {
-      errors.push(`${name}: ${e instanceof Error ? e.message : String(e)}`);
+      if (name === "orders") orderError("read", e);
+      else errors.push(`${name}: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
-  return { retailer, records, inventory, errors };
+  return { retailer, records, inventory, errors, ordersComplete };
 }

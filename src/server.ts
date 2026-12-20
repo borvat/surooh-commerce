@@ -1,4 +1,5 @@
 import "./lib/error-capture";
+import { syncHook } from "./lib/sync-hook.server";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
@@ -51,32 +52,10 @@ export default {
     // env SYNC_CRON_SECRET. Syncs every due connected channel, no user needed.
     const url = new URL(request.url);
     if (url.pathname === "/api/cron/bol-sync") {
-      const secret = process.env["SYNC_CRON_SECRET"];
-      if (!secret || request.headers.get("x-cron-secret") !== secret)
-        return new Response(JSON.stringify({ ok: false, error: "unauthorized" }), {
-          status: 401,
-          headers: { "content-type": "application/json" },
-        });
-      try {
+      return syncHook(request, async () => {
         const { runDueAutoSyncs } = await import("./lib/auto-sync.server");
-        const results = await runDueAutoSyncs("cron");
-        return new Response(
-          JSON.stringify({
-            ok: results.every((r) => r.ok),
-            ran: results.filter((r) => !r.skipped).length,
-            results,
-          }),
-          {
-            status: results.some((r) => !r.ok) ? 502 : 200,
-            headers: { "content-type": "application/json" },
-          },
-        );
-      } catch (e) {
-        return new Response(
-          JSON.stringify({ ok: false, error: e instanceof Error ? e.message : String(e) }),
-          { status: 500, headers: { "content-type": "application/json" } },
-        );
-      }
+        return runDueAutoSyncs("cron");
+      });
     }
     try {
       const handler = await getServerEntry();

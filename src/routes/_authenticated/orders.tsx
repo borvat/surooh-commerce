@@ -7,6 +7,7 @@ import { cancelOrder, errMsg, fulfillOrder, listOrders, PAGE_SIZE } from "@/lib/
 import { usePermissions } from "@/lib/auth";
 import { fmtDate } from "@/components/app/ui-bits";
 import { Page, Table, Empty, Tag } from "@/components/app/page";
+import { supabase } from "@/integrations/supabase/client";
 import { NewOrderDialog } from "@/components/app/merchant";
 
 export const Route = createFileRoute("/_authenticated/orders")({
@@ -169,9 +170,7 @@ function OrdersPage() {
           </Button>
         </div>
       )}
-      <div className="mt-4 rounded-lg border border-dashed p-3 text-sm text-muted-foreground">
-        سحب الطلبات من bol.com غير مفعّل بعد — ستظهر الطلبات هنا تلقائياً عند تفعيله.
-      </div>
+      <BolReadonlyPanel />
       {perm.isAdmin && (
         <details className="mt-4 rounded-lg border p-3 text-sm">
           <summary className="cursor-pointer text-muted-foreground">
@@ -189,5 +188,88 @@ function OrdersPage() {
       )}
       <NewOrderDialog open={open} onOpenChange={setOpen} />
     </Page>
+  );
+}
+
+const BOL_KINDS = [
+  ["order", "طلبات bol"],
+  ["shipment", "شحنات وملصقات VVB"],
+  ["return", "مرتجعات bol"],
+  ["invoice", "فواتير bol"],
+] as const;
+
+type BolRow = {
+  id: string;
+  kind: string;
+  external_id: string;
+  status: string | null;
+  amount_cents: number | null;
+  occurred_at: string | null;
+  synced_at: string;
+};
+
+/** bol read-only pull view: orders, shipments/labels, returns, invoices. */
+function BolReadonlyPanel() {
+  const q = useQuery({
+    queryKey: ["bol-readonly-records"],
+    queryFn: async () => {
+      const { data, error } = await (
+        supabase as never as {
+          from: (t: string) => any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        }
+      )
+        .from("bol_readonly_records")
+        .select("id,kind,external_id,status,amount_cents,occurred_at,synced_at")
+        .order("occurred_at", { ascending: false, nullsFirst: false })
+        .limit(200);
+      if (error) throw new Error(error.message);
+      return (data ?? []) as BolRow[];
+    },
+  });
+  const rows = q.data ?? [];
+  return (
+    <section className="mt-6">
+      <h2 className="mb-1 text-lg font-bold">bol — قراءة فقط</h2>
+      <p className="mb-3 text-sm text-muted-foreground">
+        طلبات وشحنات/ملصقات ومرتجعات وفواتير الحساب المربوط (IBBO)، تُسحب مع المزامنة. لا تأكيد طلب
+        ولا أي كتابة إلى bol.
+      </p>
+      <div className="grid gap-4 md:grid-cols-2">
+        {BOL_KINDS.map(([kind, label]) => {
+          const list = rows.filter((r) => r.kind === kind).slice(0, 10);
+          const count = rows.filter((r) => r.kind === kind).length;
+          return (
+            <div key={kind} className="rounded-lg border p-3">
+              <div className="mb-2 flex items-center justify-between font-bold">
+                <span>{label}</span>
+                <Tag tone="neutral">{count}</Tag>
+              </div>
+              {list.length === 0 && (
+                <div className="text-sm text-muted-foreground">
+                  {q.isLoading ? "جارٍ التحميل…" : "لا سجلات بعد — شغّل المزامنة من القنوات."}
+                </div>
+              )}
+              {list.map((r) => (
+                <div
+                  key={r.id}
+                  className="flex items-center justify-between border-t py-1.5 text-sm"
+                >
+                  <span dir="ltr" className="font-medium">
+                    {r.external_id}
+                  </span>
+                  <span className="text-muted-foreground">{r.status ?? "—"}</span>
+                  <span>
+                    {r.amount_cents != null ? `${(r.amount_cents / 100).toFixed(2)} €` : "—"}
+                  </span>
+                  <span className="text-xs text-muted-foreground">
+                    {r.occurred_at ? fmtDate(r.occurred_at) : ""}
+                  </span>
+                </div>
+              ))}
+            </div>
+          );
+        })}
+      </div>
+    </section>
   );
 }

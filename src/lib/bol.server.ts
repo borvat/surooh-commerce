@@ -351,3 +351,132 @@ export async function fetchOpenOrderLines(token: string, maxPages = 5): Promise<
   }
   return lines;
 }
+
+export type BolReadonlyRecord = {
+  kind: "order" | "shipment" | "return" | "invoice";
+  externalId: string;
+  status: string | null;
+  amountCents: number | null;
+  occurredAt: string | null;
+  raw: Record<string, unknown>;
+};
+
+const cents = (v: unknown): number | null =>
+  typeof v === "number" && Number.isFinite(v) ? Math.round(v * 100) : null;
+
+/**
+ * Read-only bol pull (GET only): orders, shipments (labels/tracking),
+ * returns, invoices. Each source is independent: a failing endpoint is
+ * reported in `errors`, never fails the whole sync, and nothing is
+ * written back to bol.
+ */
+export async function fetchBolReadonly(
+  token: string,
+): Promise<{ records: BolReadonlyRecord[]; errors: string[] }> {
+  const records: BolReadonlyRecord[] = [];
+  const errors: string[] = [];
+  const get = async (path: string) => JSON.parse(await call(token, path)) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+  const sources: [string, () => Promise<void>][] = [
+    [
+      "orders",
+      async () => {
+        for (const status of ["OPEN", "SHIPPED"]) {
+          for (let page = 1; page <= 5; page++) {
+            const j = await get(`/retailer/orders?status=${status}&page=${page}`);
+            const orders = (j.orders ?? []) as any[]; // eslint-disable-line @typescript-eslint/no-explicit-any
+            for (const o of orders) {
+              if (!o.orderId) continue;
+              const total = (o.orderItems ?? []).reduce(
+                (s: number, i: any) => s + (i.unitPrice ?? 0) * (i.quantity ?? 1), // eslint-disable-line @typescript-eslint/no-explicit-any
+                0,
+              );
+              records.push({
+                kind: "order",
+                externalId: String(o.orderId),
+                status,
+                amountCents: total > 0 ? cents(total) : null,
+                occurredAt: o.orderPlacedDateTime ?? null,
+                raw: o,
+              });
+            }
+            if (orders.length < 50) break;
+          }
+        }
+      },
+    ],
+    [
+      "shipments",
+      async () => {
+        for (let page = 1; page <= 5; page++) {
+          const j = await get(`/retailer/shipments?page=${page}`);
+          const rows = (j.shipments ?? []) as any[]; // eslint-disable-line @typescript-eslint/no-explicit-any
+          for (const s of rows) {
+            const id = s.shipmentId ?? s.id;
+            if (id == null) continue;
+            records.push({
+              kind: "shipment",
+              externalId: String(id),
+              status: s.transport?.trackAndTrace ?? s.shipmentReference ?? null,
+              amountCents: null,
+              occurredAt: s.shipmentDateTime ?? null,
+              raw: s,
+            });
+          }
+          if (rows.length < 50) break;
+        }
+      },
+    ],
+    [
+      "returns",
+      async () => {
+        for (let page = 1; page <= 5; page++) {
+          const j = await get(`/retailer/returns?page=${page}`);
+          const rows = (j.returns ?? []) as any[]; // eslint-disable-line @typescript-eslint/no-explicit-any
+          for (const r of rows) {
+            const id = r.returnId ?? r.id;
+            if (id == null) continue;
+            records.push({
+              kind: "return",
+              externalId: String(id),
+              status: r.handledResult ?? (r.handled ? "handled" : "open"),
+              amountCents: null,
+              occurredAt: r.registrationDateTime ?? null,
+              raw: r,
+            });
+          }
+          if (rows.length < 50) break;
+        }
+      },
+    ],
+    [
+      "invoices",
+      async () => {
+        for (let page = 1; page <= 5; page++) {
+          const j = await get(`/retailer/invoices?page=${page}`);
+          const rows = (j.invoices ?? []) as any[]; // eslint-disable-line @typescript-eslint/no-explicit-any
+          for (const inv of rows) {
+            const id = inv.invoiceId ?? inv.id;
+            if (id == null) continue;
+            records.push({
+              kind: "invoice",
+              externalId: String(id),
+              status: inv.invoiceType ?? null,
+              amountCents: cents(inv.invoiceAmount ?? inv.amount),
+              occurredAt: inv.issueDate ?? inv.invoiceDate ?? null,
+              raw: inv,
+            });
+          }
+          if (rows.length < 50) break;
+        }
+      },
+    ],
+  ];
+  for (const [name, run] of sources) {
+    try {
+      await run();
+    } catch (e) {
+      errors.push(`${name}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  return { records, errors };
+}

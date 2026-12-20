@@ -31,10 +31,11 @@ import {
 import { roles, routeSection, useMe, usePermissions } from "@/lib/auth";
 import { useCatalog, usePreferences, valueOf } from "@/lib/commerce-queries";
 import { supabase } from "@/integrations/supabase/client";
-import { Btn, IconBtn, Jump, Thumb } from "./kit";
+import { Btn, IconBtn, Jump, Thumb, Notice } from "./kit";
 import { toast } from "sonner";
 
 type Entry = [string, string, LucideIcon];
+const simulations = new Set(["/mother-stock", "/bol-labels", "/phase2", "/platform"]);
 const primary: Entry[] = [
   ["/dashboard", "لوحة التحكم", LayoutDashboard],
   ["/mothers", "المنتجات", Package],
@@ -406,6 +407,7 @@ export function Workspace({ children, tools }: { children: ReactNode; tools: Ent
                   .map(([to, name, Icon]) => (
                     <Jump key={to} href={to}>
                       <Icon size={16} />
+                      {simulations.has(to) ? "محاكاة · " : ""}
                       {name}
                     </Jump>
                   ))}
@@ -457,7 +459,17 @@ export function Workspace({ children, tools }: { children: ReactNode; tools: Ent
         </header>
         <main className="work">
           {allowedPath(path) ? (
-            children
+            <>
+              {simulations.has(path) && (
+                <Notice color="amber">
+                  <strong>محاكاة تعليمية · بيانات افتراضية</strong>
+                  <p>
+                    التغييرات هنا مؤقتة. لا تؤثّر في الطلبات أو الرصيد، ولا ترسل شيئًا إلى القنوات.
+                  </p>
+                </Notice>
+              )}
+              {children}
+            </>
           ) : (
             <section className="panel blank">
               <strong>هذا القسم غير متاح ضمن صلاحياتك</strong>

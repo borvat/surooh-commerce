@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -132,7 +132,8 @@ function MotherStockPage() {
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [ledgerAccount, setLedgerAccount] = useState("");
-  const targets = useMemo(() => engine.targets(), [engine, orderSeq]);
+  // The local simulator mutates recipes as well as sales on the same engine.
+  const targets = engine.targets();
   const pushes = planAccountPushes(engine);
   const bundle = engine.children.find((c) => c.id === "bundle")!;
 
@@ -150,7 +151,7 @@ function MotherStockPage() {
 
   function setRecipeQty(motherId: string, qty: number) {
     const line = bundle.recipe.find((l) => l.motherId === motherId);
-    if (line && qty > 0) line.qtyPerUnit = qty;
+    if (line && Number.isSafeInteger(qty) && qty > 0) line.qtyPerUnit = qty;
     setTick((n) => n + 1);
   }
 

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -87,12 +87,10 @@ function ProductDetails() {
   const perm = usePermissions();
   const qc = useQueryClient();
   const row = cat.catalog.find((r) => r.id === productId);
-  const [name, setName] = useState("");
+  const [draft, setDraft] = useState<{ id: string; value: string } | null>(null);
+  const name = draft?.id === productId ? draft.value : (row?.name ?? "");
   const [busyName, setBusyName] = useState(false);
   const [editingContents, setEditingContents] = useState(false);
-  useEffect(() => {
-    setName(row?.name ?? "");
-  }, [row?.id]);
   const history = useQuery({
     queryKey: ["movements", "product", row?.comp?.id],
     queryFn: () => listMovements({ componentId: row!.comp!.id!, limit: 50 }),
@@ -151,6 +149,7 @@ function ProductDetails() {
     try {
       await setProductMaster(row.id, name.trim(), row.masterReference ?? "");
       await qc.invalidateQueries({ queryKey: ["products-all"] });
+      setDraft(null);
       toast.success("حُفظ الاسم عندنا فقط — اسم bol لم يتغير");
     } catch (e) {
       toast.error(errMsg(e));
@@ -289,8 +288,9 @@ function ProductDetails() {
               <Input
                 className="min-w-48 flex-1"
                 value={name}
-                disabled={!perm.isAdmin}
-                onChange={(e) => setName(e.target.value)}
+                aria-label="اسم المنتج عندنا"
+                disabled={!perm.isAdmin || busyName}
+                onChange={(e) => setDraft({ id: productId, value: e.target.value })}
               />
               {perm.isAdmin && (
                 <Button

@@ -34,52 +34,37 @@ async function fetchAll(build: () => Row): Promise<Row[]> {
 }
 
 async function loadHome() {
-  const { data: orgId, error } = await db.rpc("current_org_id");
-  if (error) throw new Error(error.message);
-  // Every home element reads its real source table; nothing is capped
-  // at 1000 and no element falls back to a fake zero when data exists
-  // in another table (bol orders live in bol_readonly_records, not in
-  // the internal order_workflow).
+  // Home reads every real source, each isolated: one failing table or
+  // column must never zero the whole page (that hid 15 real bol orders
+  // worth 296.85 EUR behind a fake 0). No organization_id filter:
+  // RLS already scopes rows to the user's organizations, so the
+  // general admin sees IBBO and QNAN together in one program while a
+  // dedicated supervisor sees only his company. Filtering by
+  // current_org_id() hid records stored under the channel's org.
+  const safe = (p: Promise<Row[]>) => p.catch(() => [] as Row[]);
   const [orders, lines, mothers, bolOrders, children, channels, traders, invoices, bolKinds] =
     await Promise.all([
-      fetchAll(() =>
-        db
-          .from("order_workflow")
-          .select("*")
-          .eq("organization_id", orgId)
-          .order("created_at", { ascending: false }),
+      safe(
+        fetchAll(() =>
+          db.from("order_workflow").select("*").order("created_at", { ascending: false }),
+        ),
       ),
-      fetchAll(() => db.from("order_workflow_lines").select("*").eq("organization_id", orgId)),
-      fetchAll(() => db.from("mother_products").select("*").eq("organization_id", orgId)),
-      fetchAll(() =>
-        db
-          .from("bol_readonly_records")
-          .select("status,amount_cents,occurred_at,raw")
-          .eq("organization_id", orgId)
-          .eq("kind", "order")
-          .order("occurred_at", { ascending: false, nullsFirst: false }),
+      safe(fetchAll(() => db.from("order_workflow_lines").select("*"))),
+      safe(fetchAll(() => db.from("mother_products").select("*"))),
+      safe(
+        fetchAll(() =>
+          db
+            .from("bol_readonly_records")
+            .select("status,amount_cents,occurred_at,raw")
+            .eq("kind", "order")
+            .order("occurred_at", { ascending: false, nullsFirst: false }),
+        ),
       ) as Promise<BolOrderRecord[]>,
-      fetchAll(() =>
-        db
-          .from("mother_child_offers")
-          .select("mother_id,ean,bol_name,bol_image_url,bol_stock,paused")
-          .eq("organization_id", orgId),
-      ),
-      fetchAll(() =>
-        db
-          .from("sales_channels")
-          .select("id,code,name,status,sync_status,sync_error,last_sync_at")
-          .eq("organization_id", orgId),
-      ).catch(() => [] as Row[]),
-      fetchAll(() => db.from("suppliers").select("id,name").eq("organization_id", orgId)).catch(
-        () => [] as Row[],
-      ),
-      fetchAll(() =>
-        db.from("vat_invoices").select("id,total_cents,created_at").eq("organization_id", orgId),
-      ).catch(() => [] as Row[]),
-      fetchAll(() =>
-        db.from("bol_readonly_records").select("kind,status").eq("organization_id", orgId),
-      ).catch(() => [] as Row[]),
+      safe(fetchAll(() => db.from("mother_child_offers").select("*"))),
+      safe(fetchAll(() => db.from("sales_channels").select("*"))),
+      safe(fetchAll(() => db.from("suppliers").select("id,name"))),
+      safe(fetchAll(() => db.from("vat_invoices").select("id,total_cents,created_at"))),
+      safe(fetchAll(() => db.from("bol_readonly_records").select("kind,status"))),
     ]);
   return { orders, lines, mothers, bolOrders, children, channels, traders, invoices, bolKinds };
 }

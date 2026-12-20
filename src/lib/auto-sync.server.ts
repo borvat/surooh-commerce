@@ -13,6 +13,8 @@ export type SyncRunResult = {
   skipped?: string;
   offersImported?: number;
   ordersImported?: number;
+  readonlyImported?: number;
+  readonlyErrors?: string[];
   error?: string;
 };
 
@@ -80,6 +82,7 @@ export async function syncChannelNow(
       checkProcess,
       downloadOfferExport,
       fetchOpenOrderLines,
+      fetchBolReadonly,
     } = await import("./bol.server");
     const token = await loadToken(channelId);
 
@@ -140,6 +143,34 @@ export async function syncChannelNow(
       ordersImported = inserted?.length ?? 0;
     }
 
+    // Read-only bol pull: orders, shipments/labels, returns, invoices.
+    // GET only — no order confirmation, no bol writes (Sam 2026-12-20).
+    let readonlyImported = 0;
+    const readonly = await fetchBolReadonly(token).catch((e) => ({
+      records: [],
+      errors: [String(e)],
+    }));
+    if (readonly.records.length) {
+      const { data: upserted } = await supabaseAdmin
+        .from("bol_readonly_records" as never)
+        .upsert(
+          readonly.records.map((r) => ({
+            organization_id: ch.organization_id,
+            channel_id: channelId,
+            kind: r.kind,
+            external_id: r.externalId,
+            status: r.status,
+            amount_cents: r.amountCents,
+            occurred_at: r.occurredAt,
+            raw: r.raw,
+            synced_at: new Date().toISOString(),
+          })) as never,
+          { onConflict: "channel_id,kind,external_id" },
+        )
+        .select("id");
+      readonlyImported = upserted?.length ?? 0;
+    }
+
     const finished = new Date();
     await supabaseAdmin
       .from("sales_channels")
@@ -166,7 +197,14 @@ export async function syncChannelNow(
           finished_at: finished.toISOString(),
         } as never)
         .eq("id", (run as { id: string }).id);
-    return { channelId, ok: true, offersImported, ordersImported };
+    return {
+      channelId,
+      ok: true,
+      offersImported,
+      ordersImported,
+      readonlyImported,
+      readonlyErrors: readonly.errors,
+    };
   } catch (e) {
     const failures = (chan.sync_failures ?? 0) + 1;
     const finished = new Date();

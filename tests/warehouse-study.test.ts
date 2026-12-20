@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
+  csvEscape,
+  toCsv,
   childQuantity,
   childSku,
   compositeQuantity,
@@ -10,6 +12,23 @@ import {
   aggregateByMother,
 } from "../src/lib/warehouse-study";
 describe("warehouse study mothers", () => {
+  test("CSV text stays literal including formula prefixes and quoted returns", () => {
+    for (const text of [
+      "=1+1",
+      "   @SUM(A2)",
+      "\t+3",
+      "-1+2",
+      "\n=2",
+      "＋7+1",
+      "－SUM(A2)",
+      "＝1+1",
+      "＠x",
+    ])
+      expect(csvEscape(text).replace(/^"/, "")).toStartWith("'");
+    expect(toCsv(["item", "balance"], [['a,"\rb', -5]])).toBe('item,balance\n"a,""\rb",-5');
+    expect(csvEscape("-12.50")).toBe("-12.50");
+    expect(csvEscape("SRH-000001")).toBe("SRH-000001");
+  });
   test("platform code and SKU-X", () => {
     expect(platformCode(123)).toBe("SRH-000123");
     expect(childSku("ABC", 1)).toBe("ABC");

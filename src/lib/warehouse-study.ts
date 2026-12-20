@@ -193,8 +193,12 @@ export function aggregateByMother<
 }
 
 export function csvEscape(v: unknown): string {
-  const s = String(v ?? "");
-  return /[",\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
+  const raw = String(v ?? "");
+  // Product titles, names and references come from users and providers.
+  // Quoting a CSV cell alone does not prevent spreadsheet formula evaluation.
+  const formula = /^[\s\u200b]*[=+\-@＝＋－＠]/u.test(raw) && !/^-\d+(?:[.,]\d+)?$/.test(raw);
+  const s = typeof v === "string" && formula ? "'" + raw : raw;
+  return /[",\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
 }
 export function toCsv(headers: string[], rows: unknown[][]): string {
   return [headers, ...rows].map((r) => r.map(csvEscape).join(",")).join("\n");

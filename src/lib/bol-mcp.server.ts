@@ -1,0 +1,239 @@
+// Server-only internal bol MCP client. The MCP lives inside this project
+// (src/lib/bol-mcp.ts registry + this executor): no external repository,
+// branch, or hosted gateway. Read-only during the build phase — every call
+// passes buildBolMcpRequest, which refuses write/unknown tools before any
+// network traffic. Credentials are the channel's own encrypted bol login,
+// decrypted server-side exactly like the rest of the platform.
+import { buildBolMcpRequest } from "./bol-mcp";
+import { bolOrderAmountCents } from "./bol-order-items";
+
+const API = "https://api.bol.com";
+const V10_JSON = "application/vnd.retailer.v10+json";
+
+export type BolMcpFetch = typeof fetch;
+
+/** Call one internal bol MCP read tool. Write tools throw before fetch. */
+export async function callBolMcpTool<T = unknown>(
+  token: string,
+  tool: string,
+  args: Record<string, unknown> = {},
+  fetchFn: BolMcpFetch = fetch,
+): Promise<T> {
+  const req = buildBolMcpRequest(tool, args);
+  const res = await fetchFn(`${API}${req.path}`, {
+    method: req.method,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: V10_JSON,
+      ...(req.body !== undefined ? { "Content-Type": V10_JSON } : {}),
+      ...(req.headers ?? {}),
+    },
+    ...(req.body !== undefined ? { body: JSON.stringify(req.body) } : {}),
+  });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`bol MCP ${tool} failed [${res.status}]: ${text.slice(0, 300)}`);
+  if (!text) return null as T;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    return text as T; // CSV/text tools (exports, labels, pick lists)
+  }
+}
+
+export type BolMcpRecord = {
+  kind: "order" | "shipment" | "return" | "invoice";
+  externalId: string;
+  status: string | null;
+  amountCents: number | null;
+  occurredAt: string | null;
+  raw: Record<string, unknown>;
+};
+
+export type BolMcpPull = {
+  retailer: Record<string, unknown> | null;
+  records: BolMcpRecord[];
+  inventory: Record<string, unknown>[];
+  errors: string[];
+};
+
+const cents = (v: unknown): number | null =>
+  typeof v === "number" && Number.isFinite(v) ? Math.round(v * 100) : null;
+
+const isoDay = (d: Date) => d.toISOString().slice(0, 10);
+
+/**
+ * Pull everything home reads, directly through the internal MCP read tools:
+ * retailer identity, orders (list + detail for value/best-sellers),
+ * shipments/labels, returns, invoices (last 31 days — bol requires a
+ * period, a bare page param returned nothing), LVB inventory.
+ * Each source is independent; a failing tool is reported, never fatal,
+ * and nothing is ever written back to bol.
+ */
+export async function pullBolMcpReadonly(
+  token: string,
+  fetchFn: BolMcpFetch = fetch,
+): Promise<BolMcpPull> {
+  const records: BolMcpRecord[] = [];
+  const inventory: Record<string, unknown>[] = [];
+  const errors: string[] = [];
+  let retailer: Record<string, unknown> | null = null;
+  const call = <T>(tool: string, args?: Record<string, unknown>) =>
+    callBolMcpTool<T>(token, tool, args, fetchFn);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const rows = (v: any, key: string): any[] => (Array.isArray(v?.[key]) ? v[key] : []);
+
+  const sources: [string, () => Promise<void>][] = [
+    [
+      "retailer",
+      async () => {
+        retailer = await call<Record<string, unknown>>("get_retailer_information");
+      },
+    ],
+    [
+      "orders",
+      async () => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const listed: { o: any; status: string }[] = [];
+        for (const status of ["OPEN", "SHIPPED"]) {
+          for (let page = 1; page <= 10; page++) {
+            const j = await call("list_orders", { page, status });
+            const orders = rows(j, "orders");
+            for (const o of orders) if (o.orderId) listed.push({ o, status });
+            if (orders.length < 50) break;
+          }
+        }
+        listed.sort((a, b) =>
+          String(b.o.orderPlacedDateTime ?? "").localeCompare(
+            String(a.o.orderPlacedDateTime ?? ""),
+          ),
+        );
+        // List items carry no unitPrice/title; detail does. Newest first.
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const detailed = new Map<string, any>();
+        const need = listed
+          .filter(({ o }) => bolOrderAmountCents(o.orderItems) == null)
+          .slice(0, 300);
+        for (let i = 0; i < need.length; i += 4) {
+          await Promise.all(
+            need.slice(i, i + 4).map(async ({ o }) => {
+              try {
+                detailed.set(
+                  String(o.orderId),
+                  await call("get_order", { orderId: String(o.orderId) }),
+                );
+              } catch (e) {
+                errors.push(
+                  `get_order ${o.orderId}: ${e instanceof Error ? e.message : String(e)}`,
+                );
+              }
+            }),
+          );
+        }
+        for (const { o, status } of listed) {
+          const detail = detailed.get(String(o.orderId));
+          const raw = detail?.orderItems?.length ? { ...o, ...detail } : o;
+          records.push({
+            kind: "order",
+            externalId: String(o.orderId),
+            status,
+            amountCents: bolOrderAmountCents(raw.orderItems),
+            occurredAt: raw.orderPlacedDateTime ?? o.orderPlacedDateTime ?? null,
+            raw,
+          });
+        }
+      },
+    ],
+    [
+      "shipments",
+      async () => {
+        for (let page = 1; page <= 10; page++) {
+          const j = await call("list_shipments", { page });
+          const list = rows(j, "shipments");
+          for (const s of list) {
+            const id = s.shipmentId ?? s.id;
+            if (id == null) continue;
+            records.push({
+              kind: "shipment",
+              externalId: String(id),
+              status: s.transport?.trackAndTrace ?? s.shipmentReference ?? null,
+              amountCents: null,
+              occurredAt: s.shipmentDateTime ?? null,
+              raw: s,
+            });
+          }
+          if (list.length < 50) break;
+        }
+      },
+    ],
+    [
+      "returns",
+      async () => {
+        for (let page = 1; page <= 10; page++) {
+          const j = await call("list_returns", { page });
+          const list = rows(j, "returns");
+          for (const r of list) {
+            const id = r.returnId ?? r.id;
+            if (id == null) continue;
+            records.push({
+              kind: "return",
+              externalId: String(id),
+              status: r.handledResult ?? (r.handled ? "handled" : "open"),
+              amountCents: null,
+              occurredAt: r.registrationDateTime ?? null,
+              raw: r,
+            });
+          }
+          if (list.length < 50) break;
+        }
+      },
+    ],
+    [
+      "invoices",
+      async () => {
+        const end = new Date();
+        const start = new Date(end.getTime() - 30 * 86_400_000);
+        const j = await call("list_invoices", {
+          periodStartDate: isoDay(start),
+          periodEndDate: isoDay(end),
+        });
+        const list = rows(j, "invoiceListItems").length
+          ? rows(j, "invoiceListItems")
+          : rows(j, "invoices");
+        for (const inv of list) {
+          const id = inv.invoiceId ?? inv.id;
+          if (id == null) continue;
+          records.push({
+            kind: "invoice",
+            externalId: String(id),
+            status: inv.invoiceType ?? null,
+            amountCents: cents(
+              inv.legalMonetaryTotal?.payableAmount ?? inv.invoiceAmount ?? inv.amount,
+            ),
+            occurredAt: inv.issueDate ?? inv.invoiceDate ?? null,
+            raw: inv,
+          });
+        }
+      },
+    ],
+    [
+      "inventory",
+      async () => {
+        for (let page = 1; page <= 20; page++) {
+          const j = await call("get_inventory", { page });
+          const list = rows(j, "inventory");
+          inventory.push(...list);
+          if (list.length < 50) break;
+        }
+      },
+    ],
+  ];
+
+  for (const [name, run] of sources) {
+    try {
+      await run();
+    } catch (e) {
+      errors.push(`${name}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  return { retailer, records, inventory, errors };
+}

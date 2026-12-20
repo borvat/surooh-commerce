@@ -91,7 +91,7 @@ const BARS = ["#f97316", "#2563eb", "#0d9488", "#22c55e", "#7c3aed"];
 
 function HomePage() {
   const { data: me } = useMe();
-  const q = useQuery({ queryKey: ["home-approved"], queryFn: loadHome });
+  const q = useQuery({ queryKey: ["home-approved"], queryFn: loadHome, refetchInterval: 60_000 });
   const orders = q.data?.orders ?? [];
   const lines = q.data?.lines ?? [];
   const mothers = q.data?.mothers ?? [];

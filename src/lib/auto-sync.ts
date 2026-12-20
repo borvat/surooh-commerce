@@ -16,11 +16,11 @@ export type SyncChannelState = {
   sync_failures?: number | null;
 };
 
-export const DEFAULT_SYNC_INTERVAL_MINUTES = 15;
+export const DEFAULT_SYNC_INTERVAL_MINUTES = 1;
 
 export function clampInterval(minutes: number | null | undefined): number {
   const m = Math.trunc(minutes ?? DEFAULT_SYNC_INTERVAL_MINUTES);
-  return Math.max(5, Math.min(1440, Number.isFinite(m) ? m : DEFAULT_SYNC_INTERVAL_MINUTES));
+  return Math.max(1, Math.min(1440, Number.isFinite(m) ? m : DEFAULT_SYNC_INTERVAL_MINUTES));
 }
 
 /** Is this channel due for an automatic sync right now? */

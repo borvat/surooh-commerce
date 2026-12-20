@@ -3722,3 +3722,84 @@ div:has(+ .commerce-dialog)[data-state="open"] {
 .preview-strip bdi {
   direction: ltr;
 }
+
+.entry {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: clamp(16px, 5vw, 56px);
+  background: linear-gradient(112deg, #eef3fb, #f9fbfe);
+  color: #091f49;
+}
+.entry > section {
+  background: white;
+  width: min(440px, 100%);
+  border: 1px solid #dbe2ef;
+  box-shadow: 0 12px 40px #1938700d;
+  border-radius: 16px;
+  padding: clamp(22px, 4vw, 36px);
+}
+.entry-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 26px;
+}
+.entry-brand strong {
+  font-size: 23px;
+}
+.entry-brand small {
+  display: block;
+  color: #475975;
+}
+.entry h1 {
+  font-size: 24px;
+  font-weight: 700;
+  margin-block: 0 5px;
+}
+.entry p {
+  font-size: 15px;
+  color: #475975;
+  line-height: 1.75;
+}
+.entry p.entry-badge {
+  color: #093e94;
+  font-weight: 600;
+  background: #edf5ff;
+  border-radius: 6px;
+  padding: 6px 9px;
+  margin-bottom: 16px;
+  font-size: 13px;
+}
+.entry-link,
+.entry button[type="submit"] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 46px;
+  min-height: 46px;
+  background: #005adb;
+  border-radius: 8px;
+  color: white;
+  font-weight: 600;
+  font-size: 16px;
+  margin-top: 24px;
+}
+.entry-link:hover,
+.entry button[type="submit"]:hover {
+  background: #0044b8;
+}
+.entry details {
+  padding-top: 18px;
+}
+.entry summary {
+  cursor: pointer;
+  color: #38507a;
+  font-size: 13px;
+}
+.entry details[open] summary {
+  margin-bottom: 20px;
+}
+.entry input {
+  height: 42px;
+}

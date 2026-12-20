@@ -1,4 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { Entry, LabEntry } from "@/components/commerce/entry";
 import { useState } from "react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -9,10 +10,10 @@ import { Label } from "@/components/ui/label";
 export const Route = createFileRoute("/auth")({
   head: () => ({
     meta: [
-      { title: "Sign in · QNAN Inventory Core" },
-      { name: "description", content: "Sign in to QNAN Inventory Core." },
-      { property: "og:title", content: "Sign in · QNAN Inventory Core" },
-      { property: "og:description", content: "Sign in to QNAN Inventory Core." },
+      { title: "تسجيل الدخول · سروح كومرسي" },
+      { name: "description", content: "تسجيل الدخول إلى منصة إدارة المخزون والطلبات." },
+      { property: "og:title", content: "تسجيل الدخول · سروح كومرسي" },
+      { property: "og:description", content: "تسجيل الدخول إلى منصة إدارة المخزون والطلبات." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -65,20 +66,14 @@ function AuthPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-sidebar px-4">
-      <div className="w-full max-w-sm rounded-md border bg-card p-6">
-        <div className="mb-5">
-          <div className="text-sm font-bold text-primary">سروح كومرسي</div>
-          {lab && (
-            <p className="my-2 rounded-md bg-blue-50 p-2 text-sm text-blue-900">
-              اختبار معزول · بيانات تجريبية · لا إرسال خارجي
-            </p>
-          )}
-          <h1 className="text-lg font-semibold">إدارة المخزون</h1>
-          <p className="text-sm text-muted-foreground">
-            {mode === "in" ? "سجّل الدخول للمتابعة" : "إنشاء حساب جديد"}
-          </p>
-        </div>
+    <Entry>
+      <LabEntry showForm>
+        <h1>{mode === "in" ? "تسجيل الدخول" : "إنشاء حساب جديد"}</h1>
+        <p className="mb-5">
+          {lab
+            ? "استخدم بيانات الاختبار المحلية فقط."
+            : "للوصول إلى متجرك، استخدم بريدك الإلكتروني."}
+        </p>
         <form onSubmit={submit} className="space-y-3">
           <div className="space-y-1">
             <Label htmlFor="auth-email">البريد الإلكتروني</Label>
@@ -142,7 +137,7 @@ function AuthPage() {
             </p>
           </>
         )}
-      </div>
-    </div>
+      </LabEntry>
+    </Entry>
   );
 }

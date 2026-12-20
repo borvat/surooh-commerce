@@ -58,3 +58,15 @@ test("manual return in the sale period avoids subtracting both sale and refund",
       .profit,
   ).toBeNull();
 });
+
+test("partial inspections sum to the original amount even for fractional cents", () => {
+  const third = {
+    ...sale,
+    amount: 100,
+    lines: [{ ...sale.lines[0]!, amount: 100, units: 3, commission: 0, shipping: 0, purchase: 60 }],
+  };
+  const rows = ["a", "c", "b"].map((id) => ({ ...move, id }));
+  const report = financialReport([third], rows, today, now);
+  expect(report.refunded).toBe(100);
+  expect(report.profit).toBe(0);
+});

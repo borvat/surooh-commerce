@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useSource } from "@/lib/commerce-queries";
 import { useMe } from "@/lib/auth";
-import { euro, localDate, type Channel } from "@/lib/commerce";
+import { euro, localDate, type Channel, type Sale } from "@/lib/commerce";
 import { useFilters } from "@/lib/commerce-ui";
 import { invoiceSourceTime, amountCell } from "@/lib/finance-report";
 import {
@@ -24,7 +24,9 @@ export function Invoices({
   org,
   channels,
   channel,
+  sales,
 }: {
+  sales: Sale[];
   org: string;
   channels: Channel[];
   channel: string;
@@ -60,6 +62,21 @@ export function Invoices({
       visible(d.organization_id, d.document_no + " " + d.order_reference) &&
       (!channel || (d.channel_id ?? "manual") === channel || (channel === "bol" && !!d.channel_id)),
   );
+  const issuedOrders = new Set(
+    (issued.data ?? [])
+      .filter((d) => d.kind === "invoice" && d.channel_id)
+      .map((d) => d.channel_id + ":" + d.order_reference),
+  );
+  const pending = issued.data
+    ? sales.filter(
+        (o) =>
+          o.active &&
+          o.source === "bol" &&
+          visible(o.org, o.ref) &&
+          ["review", "applied", "external"].includes(o.record?.inventory_status ?? "") &&
+          !issuedOrders.has(o.id),
+      )
+    : [];
   const old = (archived.data ?? []).filter((d) => visible(d.organization_id, d.number));
   const stores = channels.filter(
     (c) =>
@@ -115,6 +132,26 @@ export function Invoices({
   return (
     <div className="stack" id="invoices">
       <SourceHealth sources={[issued, retail, archived, requested]} />
+      {pending.length > 0 && (
+        <Notice color="amber">
+          <b>{pending.length} من طلبات bol بانتظار فاتورة داخلية</b>
+          <p>
+            راجع تفاصيل البنود ومطابقة أسعارها مع إجمالي الطلب. يعاد الفحص تلقائيًا عند وصول
+            التفاصيل.
+          </p>
+          <div className="controls">
+            {pending.slice(0, 5).map((o) => (
+              <Jump
+                key={o.id}
+                href={"/orders?item=" + encodeURIComponent(o.id)}
+                className="text-btn"
+              >
+                <bdi>{o.ref}</bdi>
+              </Jump>
+            ))}
+          </div>
+        </Notice>
+      )}
       <Panel
         title="الفواتير الصادرة"
         icon={ReceiptText}

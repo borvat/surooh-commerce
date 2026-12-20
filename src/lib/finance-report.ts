@@ -10,26 +10,37 @@ export function inWindow(at: string | null, start: Date, end: Date) {
   const time = Date.parse(at);
   return time >= +start && time < +end;
 }
-function prorate(value: number | null, qty: number, total: number) {
-  return value == null || total <= 0 || qty > total ? null : Math.round((value * qty) / total);
+function prorate(value: number | null, qty: number, total: number, previous: number) {
+  if (value == null || total <= 0 || qty <= 0 || previous + qty > total) return null;
+  return Math.round((value * (qty + previous)) / total) - Math.round((value * previous) / total);
 }
 function movements(sales: Sale[], inspections: Inspection[]) {
   const byLine = groupBy(inspections, (x) => x.workflow_line_id);
   return sales.flatMap((o) =>
     o.lines.flatMap((line) => {
+      let previous = 0;
       const move = (at: string, quantity: number, restock: boolean) => ({
         key: line.key,
         at,
         order: o,
         quantity,
-        refund: prorate(line.amount, quantity, line.units),
-        recovered: restock ? prorate(line.purchase, quantity, line.units) : 0,
+        refund: prorate(line.amount, quantity, line.units, previous),
+        recovered: restock ? prorate(line.purchase, quantity, line.units, previous) : 0,
       });
       if (o.source === "manual" && o.stage === "returned" && o.workflow)
         return [move(o.workflow.updated_at, line.units, o.workflow.return_outcome === "restock")];
       return (byLine.get(line.snapshot?.id ?? "") ?? [])
         .filter((x) => x.organization_id === o.org)
-        .map((x) => move(x.created_at, x.quantity, x.outcome === "restock"));
+        .sort(
+          (a, b) =>
+            Date.parse(a.created_at) - Date.parse(b.created_at) ||
+            String(a.id).localeCompare(String(b.id)),
+        )
+        .map((x) => {
+          const result = move(x.created_at, x.quantity, x.outcome === "restock");
+          previous += x.quantity;
+          return result;
+        });
     }),
   );
 }

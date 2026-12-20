@@ -317,7 +317,7 @@ function Finance() {
           </div>
         </>
       )}
-      <Invoices channel={channel} channels={channels} org={org} />
+      <Invoices sales={rows} channel={channel} channels={channels} org={org} />
       {ready && (
         <Panel
           title="تقرير المبيعات حسب الأمية"

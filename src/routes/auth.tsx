@@ -98,7 +98,7 @@ function AuthPage() {
               onChange={(e) => setPassword(e.target.value)}
             />
           </div>
-          <Button className="w-full" disabled={busy}>
+          <Button type="submit" className="w-full" disabled={busy}>
             {mode === "in" ? "تسجيل الدخول" : "إنشاء الحساب"}
           </Button>
         </form>

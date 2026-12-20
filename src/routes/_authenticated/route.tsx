@@ -5,6 +5,7 @@ import {
   Link,
   useNavigate,
   useLocation,
+  useRouterState,
 } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -120,7 +121,13 @@ function Shell() {
     navigate({ to: "/auth", replace: true });
   }
   // Home page carries its own approved-image sidebar/layout (Sam, 2026-12-20).
-  if (location.pathname === "/dashboard") {
+  // While navigating away, the home board stays mounted until the target
+  // loads; showing the shell sidebar then overlaps two sidebars. Keep the
+  // shell hidden until the dashboard match is really gone.
+  const onDashboard = useRouterState({
+    select: (st) => st.matches.some((m) => m.routeId.includes("dashboard")),
+  });
+  if (location.pathname === "/dashboard" || onDashboard) {
     return (
       <>
         {me?.role ? <AutoSyncScheduler /> : null}

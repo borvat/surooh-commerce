@@ -137,6 +137,13 @@ function MothersPage() {
       if (filter === "red" && ms.state !== "red") return false;
       if (filter === "review" && ms.state !== "review") return false;
       if (filter === "composite" && m.kind !== "composite") return false;
+      const avail = qtyOf(m);
+      if (filter === "reorder" && !(avail > 0 && avail <= (m.reorder_point ?? 0))) return false;
+      if (
+        filter === "alerts" &&
+        !(ms.state === "review" || avail === 0 || (avail > 0 && avail <= (m.reorder_point ?? 0)))
+      )
+        return false;
       if (store !== "all" && !kids.some((k) => (k.store_name ?? k.seller_account) === store))
         return false;
       const s = search.trim().toLowerCase();
@@ -469,6 +476,8 @@ function MothersPage() {
             ["red", "أحمر"],
             ["review", "لازم مراجعة"],
             ["composite", "مجمعة"],
+            ["reorder", "إعادة طلب قريب"],
+            ["alerts", "كل التنبيهات"],
           ].map(([k, l]) => (
             <option key={k} value={k}>
               {l}

@@ -120,3 +120,17 @@ export function bolHomeStats(records: BolOrderRecord[], now = new Date()): BolHo
     todayItems: bestTodayAll,
   };
 }
+
+/** Best sellers from real bol order records since `from` (report page). */
+export function bolBestSince(records: BolOrderRecord[], from: Date): BolBest[] {
+  const at = (r: BolOrderRecord) => {
+    const v = r.occurred_at ?? r.raw?.orderPlacedDateTime ?? r.raw?.dateTimeOrderPlaced;
+    return v ? new Date(v) : null;
+  };
+  return bestOf(
+    records.filter((r) => {
+      const t = at(r);
+      return !!t && !Number.isNaN(t.getTime()) && t >= from;
+    }),
+  );
+}

@@ -77,8 +77,8 @@ function SettingsPage() {
       <PageHeader title="الإعدادات" description={`الشركة: ${org.data?.name ?? "…"}`} />
       <Section title="الشركة">
         <p className="text-sm">
-          الاسم: <b>{org.data?.name ?? "…"}</b>. تسجيل المتجر كاملاً (اسم المتجر، الشعار،
-          البيانات القانونية، العنوان، التواصل، الوصف) في{" "}
+          الاسم: <b>{org.data?.name ?? "…"}</b>. تسجيل المتجر كاملاً (اسم المتجر، الشعار، البيانات
+          القانونية، العنوان، التواصل، الوصف) في{" "}
           <Link to="/store" className="text-primary underline">
             تسجيل المتجر
           </Link>

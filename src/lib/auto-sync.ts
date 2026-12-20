@@ -35,9 +35,10 @@ export function isSyncDue(c: SyncChannelState, now: Date = new Date()): boolean 
   return new Date(c.next_sync_at) <= now;
 }
 
-/** Next scheduled sync after a success. */
-export function nextSyncAfterSuccess(c: SyncChannelState, now: Date = new Date()): Date {
-  return new Date(now.getTime() + clampInterval(c.sync_interval_minutes) * 60_000);
+/** Match finish_channel_sync. Anchor to the scheduled minute, not finish time. */
+export function nextSyncAfterSuccess(c: SyncChannelState, started: Date = new Date()): Date {
+  const utcMinute = Math.floor(started.getTime() / 60_000);
+  return new Date((utcMinute + clampInterval(c.sync_interval_minutes)) * 60_000);
 }
 
 /** Next retry after a failure: 5m, 10m, 20m … capped at 2h. */
@@ -68,6 +69,11 @@ export function syncStatusLabel(c: SyncChannelState, now: Date = new Date()): st
       ? `جارٍ المزامنة الآن (بدأت ${ago(started.toISOString(), now)})`
       : "جارٍ المزامنة الآن…";
   }
+  if (c.sync_status === "partial")
+    return (
+      "مزامنة جزئية" +
+      (c.last_auto_sync_at ? "، آخر نجاح كامل " + ago(c.last_auto_sync_at, now) : "")
+    );
   if (c.sync_status === "error")
     return `آخر مزامنة فشلت${c.sync_failures ? ` (${c.sync_failures} محاولات)` : ""} — ستُعاد تلقائياً`;
   const last = c.last_auto_sync_at ? `، آخر نجاح ${ago(c.last_auto_sync_at, now)}` : "";

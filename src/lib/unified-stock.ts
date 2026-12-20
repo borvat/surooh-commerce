@@ -5,7 +5,7 @@
  * Informational only while bol is read-only.
  */
 import type { CatalogRow } from "@/components/app/catalog";
-import { bundleParts } from "@/components/app/bundle-view";
+import { bundleParts } from "@/components/app/catalog-details";
 
 export type SyncState = "IN_SYNC" | "OUT_OF_SYNC" | "READ_ONLY_PENDING" | "NO_STOCK" | "NO_OFFERS";
 export const SYNC_AR: Record<SyncState, [string, "success" | "warning" | "danger" | "neutral"]> = {

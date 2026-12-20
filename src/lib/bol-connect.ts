@@ -2,7 +2,7 @@
 export function bolBannerText(writeEnabled: boolean): string {
   return writeEnabled
     ? "كتابة bol مفعّلة للمخزون فقط (BOL_WRITE_ENABLED=true) — السعر والمرجع وحالة البيع مقفلة."
-    : "وضع القراءة فقط — BOL_WRITE_ENABLED ليست true، لن يرسل النظام أي تعديل إلى bol.com.";
+    : "وضع القراءة فقط. لا تُرسل أي تعديلات إلى bol.com.";
 }
 /** Owner-only: org owner/admin manage credentials; first user claims an ownerless org. */
 export function canManageBol(existingRoles: string[], userRole: string | null): boolean {

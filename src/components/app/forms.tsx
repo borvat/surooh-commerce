@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInvalidateStock } from "./catalog-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
   Dialog,
@@ -31,11 +32,6 @@ export function Field({ label, children }: { label: string; children: ReactNode 
       {children}
     </div>
   );
-}
-
-export function useInvalidateStock() {
-  const qc = useQueryClient();
-  return () => qc.invalidateQueries();
 }
 
 export function MovementDialog({

@@ -12,7 +12,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Page } from "@/components/app/page";
-import { BundleEditor, useCatalog, type CatalogRow } from "@/components/app/catalog";
+import { BundleEditor } from "@/components/app/catalog";
+import { useCatalog, type CatalogRow } from "@/components/app/catalog-query";
 import {
   ConfBadge,
   EvidenceList,
@@ -28,7 +29,7 @@ import {
   setFamily,
 } from "@/lib/inventory";
 import { usePermissions } from "@/lib/auth";
-import { n } from "@/components/app/merchant";
+import { n } from "@/components/app/display";
 
 export const Route = createFileRoute("/_authenticated/review")({
   head: () => ({

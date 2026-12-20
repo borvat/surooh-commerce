@@ -20,44 +20,17 @@ async function requireAdminForChannel(ctx: Ctx, channelId: string) {
     _org: ch.organization_id,
     _roles: ["owner", "admin"] as never,
   });
-  if (ok) return ch;
-  // First-run claim: an org with no owner/admin yet is claimed by the
-  // authenticated user connecting bol (owner-only from then on).
-  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  const { data: members } = await supabaseAdmin
-    .from("organization_members")
-    .select("role")
-    .eq("organization_id", ch.organization_id);
-  const { canManageBol } = await import("./bol-connect");
-  if (
-    !ctx.userId ||
-    !canManageBol(
-      (members ?? []).map((m) => m.role),
-      null,
-    )
-  )
-    throw new Error("Only the company owner can manage bol.com accounts");
-  const { error: claimErr } = await supabaseAdmin
-    .from("organization_members")
-    .upsert(
-      { organization_id: ch.organization_id, user_id: ctx.userId, role: "owner" as never },
-      { onConflict: "organization_id,user_id" },
-    );
-  if (claimErr) throw new Error(claimErr.message);
+  const { data: permitted } = await ctx.supabase.rpc("section_allowed", {
+    _org: ch.organization_id,
+    _section: "القنوات",
+  });
+  if (!ok || !permitted) throw new Error("إدارة ربط المتجر تتطلب صلاحية المشرف");
   return ch;
 }
 
 async function loadToken(channelId: string) {
-  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  const { decryptSecret, bolToken } = await import("./bol.server");
-  const { data: cred } = await supabaseAdmin
-    .from("channel_credentials")
-    .select("*")
-    .eq("channel_id", channelId)
-    .maybeSingle();
-  if (!cred) throw new Error("No bol.com login details saved for this account yet");
-  const secret = await decryptSecret(cred.secret_ciphertext, cred.secret_iv);
-  return bolToken(cred.client_id, secret);
+  const { readerToken } = await import("./bol-reader.server");
+  return readerToken(channelId);
 }
 
 async function markCred(channelId: string, status: string, err: string | null) {
@@ -82,7 +55,7 @@ const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export const saveBolCredentials = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d) =>
+  .validator((d) =>
     z
       .object({
         channelId: z.string().uuid(),
@@ -93,8 +66,20 @@ export const saveBolCredentials = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const ch = await requireAdminForChannel(context, data.channelId);
+    if (
+      process.env["ISOLATED_COMMERCE"] === "true" ||
+      process.env["VITE_ISOLATED_DEMO"] === "true" ||
+      process.env["BOL_ALLOW_NEW_CONNECTIONS"] !== "true"
+    )
+      throw new Error("ربط حساب جديد غير مفعّل في هذه البيئة");
     const { encryptSecret, bolToken } = await import("./bol.server");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    // Verify new credentials before replacing the working configuration.
+    try {
+      await bolToken(data.clientId, data.clientSecret);
+    } catch {
+      return { ok: false as const, error: "تعذّر التحقق من الحساب. لم تتغير بيانات الربط." };
+    }
     const enc = await encryptSecret(data.clientSecret);
     const { error } = await supabaseAdmin.from("channel_credentials").upsert({
       channel_id: ch.id,
@@ -108,37 +93,27 @@ export const saveBolCredentials = createServerFn({ method: "POST" })
       updated_at: new Date().toISOString(),
     });
     if (error) throw new Error(error.message);
-    try {
-      await bolToken(data.clientId, data.clientSecret);
-      await markCred(ch.id, "verified", null);
-      await setChannelStatus(ch.id, "connected", "");
-      await supabaseAdmin.from("sales_channels").update({ is_demo: false }).eq("id", ch.id);
-      return { ok: true as const };
-    } catch (e) {
-      await markCred(ch.id, "error", msg(e));
-      await setChannelStatus(ch.id, "error", msg(e));
-      return { ok: false as const, error: msg(e) };
-    }
+    await markCred(ch.id, "verified", null);
+    await setChannelStatus(ch.id, "connected", "");
+    const { error: modeError } = await supabaseAdmin
+      .from("sales_channels")
+      .update({ is_demo: false, active: true })
+      .eq("id", ch.id);
+    if (modeError) throw new Error(modeError.message);
+    return { ok: true as const };
   });
 
 export const startBolImport = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d) => z.object({ channelId: z.string().uuid() }).parse(d))
+  .validator((d) => z.object({ channelId: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     await requireAdminForChannel(context, data.channelId);
-    const { startOfferExport } = await import("./bol.server");
-    try {
-      const token = await loadToken(data.channelId);
-      return { processId: await startOfferExport(token) };
-    } catch (e) {
-      await setChannelStatus(data.channelId, "error", msg(e));
-      throw e;
-    }
+    throw new Error("طلب تصدير جديد مقفل أثناء مرحلة القراءة فقط");
   });
 
 export const checkBolImport = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d) =>
+  .validator((d) =>
     z.object({ channelId: z.string().uuid(), processId: z.string().min(1).max(100) }).parse(d),
   )
   .handler(async ({ data, context }) => {
@@ -150,7 +125,9 @@ export const checkBolImport = createServerFn({ method: "POST" })
     if (ps.status !== "SUCCESS" || !ps.entityId)
       throw new Error(`bol.com export failed: ${ps.errorMessage ?? ps.status}`);
     const offers = await downloadOfferExport(token, ps.entityId);
-    const { data: res, error } = await context.supabase.rpc("upsert_bol_offers", {
+    if (!offers.length) throw new Error("ملف العروض فارغ، لن تتغيّر المنتجات المحفوظة");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: res, error } = await supabaseAdmin.rpc("upsert_bol_offers", {
       _channel_id: data.channelId,
       _offers: offers,
       _full: true,
@@ -169,7 +146,7 @@ export type ImportSummary = {
 /** Resolve an offer's actual bol webshop page by its EAN, not by a search query. */
 export const getBolProductPage = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d) => z.object({ listingId: z.string().uuid() }).parse(d))
+  .validator((d) => z.object({ listingId: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const { data: listing, error } = await context.supabase
       .from("channel_listings")
@@ -180,6 +157,7 @@ export const getBolProductPage = createServerFn({ method: "POST" })
     if (listing.bol_product_id) return { productId: listing.bol_product_id };
     if (!listing.external_ean || !/^\d{8,14}$/.test(listing.external_ean))
       return { productId: null };
+    await requireAdminForChannel(context, listing.channel_id);
     const { fetchBolProductId } = await import("./bol.server");
     const productId = await fetchBolProductId(
       await loadToken(listing.channel_id),
@@ -211,13 +189,14 @@ export const getBolProductPage = createServerFn({ method: "POST" })
 /** Pull the connected shop's own identity from bol.com (name, retailer id, rating). */
 export const syncBolShop = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d) => z.object({ channelId: z.string().uuid() }).parse(d))
+  .validator((d) => z.object({ channelId: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     await requireAdminForChannel(context, data.channelId);
     const { fetchRetailer } = await import("./bol.server");
     const token = await loadToken(data.channelId);
     const info = await fetchRetailer(token);
-    const { error } = await context.supabase.rpc("set_channel_retailer", {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { error } = await supabaseAdmin.rpc("set_channel_retailer", {
       _channel_id: data.channelId,
       _info: info as never,
     });
@@ -239,7 +218,7 @@ async function pooled<T, R>(items: T[], size: number, fn: (item: T) => Promise<R
 /** Fill in real names, photos and prices for a batch of imported offers. */
 export const enrichBolCatalog = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d) =>
+  .validator((d) =>
     z
       .object({
         channelId: z.string().uuid(),
@@ -258,15 +237,13 @@ export const enrichBolCatalog = createServerFn({ method: "POST" })
       .eq("channel_id", data.channelId)
       .eq("active", true)
       .not("external_offer_id", "is", null);
-    // No enriched_at-null filter: auto-sync stamps enriched_at even when
-    // a photo was missing, which used to hide those products from this
-    // enrichment forever. Oldest-enriched first rotates through all.
+    // A missing photo still participates in the next fair rotation.
     const {
       data: rows,
       count,
       error,
     } = await q
-      .order("enriched_at", { ascending: true, nullsFirst: true })
+      .order("catalog_checked_at", { ascending: true, nullsFirst: true })
       .order("created_at", { ascending: true })
       .limit(data.limit);
     if (error) throw new Error(error.message);
@@ -307,7 +284,8 @@ export const enrichBolCatalog = createServerFn({ method: "POST" })
       }
     });
 
-    const { error: applyErr } = await context.supabase.rpc("apply_bol_enrichment", {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { error: applyErr } = await supabaseAdmin.rpc("apply_bol_enrichment", {
       _channel_id: data.channelId,
       _rows: payload as never,
     });
@@ -318,7 +296,7 @@ export const enrichBolCatalog = createServerFn({ method: "POST" })
 
 export const syncBolAttributes = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d) =>
+  .validator((d) =>
     z
       .object({ channelId: z.string().uuid(), limit: z.number().int().min(1).max(60).default(40) })
       .parse(d),
@@ -346,7 +324,8 @@ export const syncBolAttributes = createServerFn({ method: "POST" })
       ean,
       ...((await fetchCatalogAttributes(token, ean)) ?? {}),
     }));
-    const { error: e2 } = await context.supabase.rpc(
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { error: e2 } = await supabaseAdmin.rpc(
       "apply_bol_attributes" as never,
       { _channel_id: data.channelId, _rows: payload } as never,
     );
@@ -462,15 +441,15 @@ const DEMO: Record<
 
 export const importDemoOffers = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d) => z.object({ channelId: z.string().uuid() }).parse(d))
+  .validator((d) => z.object({ channelId: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     await requireAdminForChannel(context, data.channelId);
     const { data: ch } = await context.supabase
       .from("sales_channels")
-      .select("code, status")
+      .select("code, status,is_demo")
       .eq("id", data.channelId)
       .single();
-    if (ch?.status === "connected")
+    if (!ch?.is_demo || ch.status === "connected")
       throw new Error(
         "This account is connected to real bol.com data; demo data is not allowed here",
       );
@@ -487,8 +466,7 @@ export const importDemoOffers = createServerFn({ method: "POST" })
       countries: ["NL", "BE"],
     }));
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    await supabaseAdmin.from("sales_channels").update({ is_demo: true }).eq("id", data.channelId);
-    const { data: res, error } = await context.supabase.rpc("upsert_bol_offers", {
+    const { data: res, error } = await supabaseAdmin.rpc("upsert_bol_offers", {
       _channel_id: data.channelId,
       _offers: offers,
       _full: true,
@@ -497,10 +475,10 @@ export const importDemoOffers = createServerFn({ method: "POST" })
     return res as ImportSummary;
   });
 
-/** Owner edits one offer; change goes straight to bol.com, then is mirrored locally. */
+/** Legacy handler. Read-only builds reject changes at entry. */
 export const updateBolOffer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d) =>
+  .validator((d) =>
     z
       .object({
         listingId: z.string().uuid(),
@@ -547,7 +525,7 @@ export const updateBolOffer = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
-/** Banner state for /channels: reflects the server env kill switch. */
+/** Render the same effective permission enforced by the server. */
 export const getBolWriteStatus = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async () => {
@@ -556,12 +534,11 @@ export const getBolWriteStatus = createServerFn({ method: "GET" })
   });
 
 /**
- * Stock-only write test: rewrite one FBR offer's current bol stock with the
- * SAME value (zero-stock preferred), then read it back and verify equality.
+ * The legacy same-value check is also a write and uses the same blocking guard.
  */
 export const testBolStockWriteSameValue = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d) => z.object({ channelId: z.string().uuid() }).parse(d))
+  .validator((d) => z.object({ channelId: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     await requireAdminForChannel(context, data.channelId);
     const { assertBolWritesEnabled, fetchOfferDetail, updateOffer } = await import("./bol.server");
@@ -597,17 +574,73 @@ export const runAutoSync = createServerFn({ method: "POST" })
   .handler(async ({ context }) => {
     const { data: orgId } = await context.supabase.rpc("current_org_id");
     if (!orgId) return { ran: 0, results: [] as { channelId: string; ok: boolean }[] };
+    const { data: allowed } = await context.supabase.rpc("has_org_role", {
+      _org: orgId,
+      _roles: ["admin"],
+    });
+    const { data: canRead } = await context.supabase.rpc("section_allowed", {
+      _org: orgId,
+      _section: "القنوات",
+    });
+    if (!allowed || !canRead) return { ran: 0, results: [] };
     const { runDueAutoSyncs } = await import("./auto-sync.server");
-    const results = await runDueAutoSyncs("auto", orgId as string);
+    const { data: channels, error } = await context.supabase
+      .from("sales_channels")
+      .select("id")
+      .eq("organization_id", orgId)
+      .eq("provider", "bol")
+      .eq("auto_sync_enabled", true);
+    if (error) throw new Error(error.message);
+    const results = await runDueAutoSyncs(
+      "auto",
+      orgId,
+      (channels ?? []).map((c) => c.id),
+    );
     return { ran: results.length, results };
   });
 
 /** Manual fallback: sync one channel immediately (offers/stock + orders). */
 export const syncBolChannelNow = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d) => z.object({ channelId: z.string().uuid() }).parse(d))
+  .validator((d) => z.object({ channelId: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     await requireAdminForChannel(context, data.channelId);
     const { syncChannelNow } = await import("./auto-sync.server");
     return syncChannelNow(data.channelId, "manual");
+  });
+
+// Resolve the already-issued PDF from an order record visible to the caller.
+// Neither a channel nor an external label ID is accepted from a browser.
+export const readShipmentLabel = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d) =>
+    z
+      .object({ recordId: z.string().uuid(), expectedLabel: z.string().min(1).max(200).optional() })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const { data: record, error } = await context.supabase
+      .from("bol_readonly_records")
+      .select("organization_id,channel_id,raw")
+      .eq("id", data.recordId)
+      .eq("kind", "shipment")
+      .maybeSingle();
+    if (error || !record) throw new Error("الشحنة غير متاحة");
+    const { data: allowed } = await context.supabase.rpc("has_org_role", {
+      _org: record.organization_id,
+      _roles: ["admin", "ops", "warehouse"],
+    });
+    const { data: permitted } = await context.supabase.rpc("section_allowed", {
+      _org: record.organization_id,
+      _section: "الطلبات",
+    });
+    if (!allowed || !permitted) throw new Error("صلاحية قراءة الملصق غير متاحة");
+    const label = (record.raw as { transport?: { shippingLabelId?: string } } | null)?.transport
+      ?.shippingLabelId;
+    if (!label) throw new Error("لم يصل معرّف الملصق من القناة");
+    if (data.expectedLabel && String(label) !== data.expectedLabel)
+      throw new Error("تغيّر الملصق. حدّث الشحنة قبل الطباعة");
+    const { existingShippingLabel } = await import("./bol-mcp.server");
+    const pdf = await existingShippingLabel(await loadToken(record.channel_id), label);
+    return { pdf: Buffer.from(pdf).toString("base64") };
   });

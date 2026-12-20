@@ -13,9 +13,9 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { listMovements, PAGE_SIZE } from "@/lib/inventory";
-import { fmtDate } from "@/components/app/ui-bits";
+import { fmtDate } from "@/components/app/display";
 import { Page, Card } from "@/components/app/page";
-import { n } from "@/components/app/merchant";
+import { n } from "@/components/app/display";
 
 export const Route = createFileRoute("/_authenticated/movements")({
   head: () => ({

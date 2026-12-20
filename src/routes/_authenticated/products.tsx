@@ -25,12 +25,15 @@ import {
 } from "@/lib/inventory";
 import { usePermissions } from "@/lib/auth";
 import { Page, Tag } from "@/components/app/page";
-import { TraitBadges, listingTraits, fulfilLabel } from "@/components/app/offer-card";
+import { TraitBadges } from "@/components/app/offer-card";
+import { listingTraits, fulfilLabel } from "@/components/app/catalog-details";
 import { Lock, ArrowUpLeft, Boxes } from "lucide-react";
-import { BundleEditor, useCatalog, type CatalogRow } from "@/components/app/catalog";
-import { Photo, SharedNote, sel, n } from "@/components/app/merchant";
+import { BundleEditor } from "@/components/app/catalog";
+import { useCatalog, type CatalogRow } from "@/components/app/catalog-query";
+import { Photo, SharedNote, sel } from "@/components/app/merchant";
+import { n } from "@/components/app/display";
 import { SameProductDialog } from "@/components/app/review-cards";
-import { bundleParts } from "@/components/app/bundle-view";
+import { bundleParts } from "@/components/app/catalog-details";
 
 export const Route = createFileRoute("/_authenticated/products")({
   head: () => ({

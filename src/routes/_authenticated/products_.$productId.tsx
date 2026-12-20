@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -17,16 +17,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Page, Tag } from "@/components/app/page";
 import { Photo } from "@/components/app/merchant";
-import { BundleEditor, useCatalog } from "@/components/app/catalog";
-import {
-  listingTraits,
-  TraitBadges,
-  ReadOnlyBanner,
-  ReadOnlyNote,
-  fulfilLabel,
-} from "@/components/app/offer-card";
+import { BundleEditor } from "@/components/app/catalog";
+import { useCatalog } from "@/components/app/catalog-query";
+import { listingTraits, fulfilLabel } from "@/components/app/catalog-details";
+import { TraitBadges, ReadOnlyBanner, ReadOnlyNote } from "@/components/app/offer-card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { BundleExplain, bundleParts } from "@/components/app/bundle-view";
+import { BundleExplain } from "@/components/app/bundle-view";
+import { bundleParts } from "@/components/app/catalog-details";
 import { UnifiedOffers } from "@/components/app/unified-offers";
 import { unified } from "@/lib/unified-stock";
 import {
@@ -48,8 +45,8 @@ import {
 } from "@/lib/inventory";
 import { usePermissions } from "@/lib/auth";
 import { getBolProductPage } from "@/lib/bol.functions";
-import { n } from "@/components/app/merchant";
-import type { CatalogRow } from "@/components/app/catalog";
+import { n } from "@/components/app/display";
+import type { CatalogRow } from "@/components/app/catalog-query";
 
 export const Route = createFileRoute("/_authenticated/products_/$productId")({
   head: () => ({
@@ -87,12 +84,10 @@ function ProductDetails() {
   const perm = usePermissions();
   const qc = useQueryClient();
   const row = cat.catalog.find((r) => r.id === productId);
-  const [name, setName] = useState("");
+  const [draft, setDraft] = useState<{ id: string; value: string } | null>(null);
+  const name = draft?.id === productId ? draft.value : (row?.name ?? "");
   const [busyName, setBusyName] = useState(false);
   const [editingContents, setEditingContents] = useState(false);
-  useEffect(() => {
-    setName(row?.name ?? "");
-  }, [row?.id]);
   const history = useQuery({
     queryKey: ["movements", "product", row?.comp?.id],
     queryFn: () => listMovements({ componentId: row!.comp!.id!, limit: 50 }),
@@ -151,6 +146,7 @@ function ProductDetails() {
     try {
       await setProductMaster(row.id, name.trim(), row.masterReference ?? "");
       await qc.invalidateQueries({ queryKey: ["products-all"] });
+      setDraft(null);
       toast.success("حُفظ الاسم عندنا فقط — اسم bol لم يتغير");
     } catch (e) {
       toast.error(errMsg(e));
@@ -289,8 +285,9 @@ function ProductDetails() {
               <Input
                 className="min-w-48 flex-1"
                 value={name}
-                disabled={!perm.isAdmin}
-                onChange={(e) => setName(e.target.value)}
+                aria-label="اسم المنتج عندنا"
+                disabled={!perm.isAdmin || busyName}
+                onChange={(e) => setDraft({ id: productId, value: e.target.value })}
               />
               {perm.isAdmin && (
                 <Button

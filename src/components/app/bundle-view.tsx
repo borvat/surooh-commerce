@@ -1,23 +1,9 @@
+import { bundleParts } from "./catalog-details";
 import { Link } from "@tanstack/react-router";
 import { AlertTriangle, Boxes } from "lucide-react";
-import { Photo, n } from "@/components/app/merchant";
-import type { CatalogRow } from "@/components/app/catalog";
-
-export function bundleParts(product: CatalogRow, catalog: CatalogRow[]) {
-  const parts = product.contents.map((c) => {
-    const source = catalog.find((p) => p.id === c.product_id);
-    const available = source?.comp?.available_qty ?? null;
-    return {
-      ...c,
-      source,
-      available,
-      capacity: available == null ? 0 : Math.floor(Math.max(available, 0) / c.qty),
-    };
-  });
-  const limiting = parts.length ? parts.reduce((a, b) => (b.capacity < a.capacity ? b : a)) : null;
-  const total = limiting ? limiting.capacity : null;
-  return { parts, limiting, total };
-}
+import { Photo } from "@/components/app/merchant";
+import { n } from "@/components/app/display";
+import type { CatalogRow } from "@/components/app/catalog-query";
 
 /** Visually explains WHY a bundle's availability is what it is. Read-only. */
 export function BundleExplain({

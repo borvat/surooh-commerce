@@ -65,6 +65,27 @@ describe("auto-sync scheduling", () => {
       ),
     ).toBe(true);
   });
+  test("a 15s run and scheduler jitter still leave every next clock minute eligible", () => {
+    let next: Date | undefined;
+    const base = Date.parse("2026-03-29T00:40:00Z");
+    for (let i = 0; i < 60; i++) {
+      const started = new Date(base + i * 60000 + (i % 2 === 0 ? 35600 : 5200));
+      const channel = {
+        status: "connected",
+        sync_interval_minutes: 1,
+        next_sync_at: next?.toISOString() ?? null,
+      };
+      expect(isSyncDue(channel, started)).toBe(true);
+      next = nextSyncAfterSuccess(channel, started);
+      expect(next.getTime()).toBe(base + (i + 1) * 60000);
+      expect(
+        isSyncDue(
+          { ...channel, next_sync_at: next.toISOString() },
+          new Date(started.getTime() + 15000),
+        ),
+      ).toBe(false);
+    }
+  });
   test("interval clamp + next times + backoff cap", () => {
     expect(clampInterval(1)).toBe(1);
     expect(clampInterval(9999)).toBe(1440);

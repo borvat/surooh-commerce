@@ -12,12 +12,14 @@
     "format": "prettier --write .",
     "typecheck": "tsc --noEmit",
     "test": "bun test tests",
+    "test:postgres": "python3 -B tests/run-postgres.py",
     "check": "bun run typecheck && bun run lint && bun run test && bun run build"
   },
   "overrides": {
     "rolldown": "1.2.1"
   },
   "dependencies": {
+    "@fontsource/ibm-plex-sans-arabic": "5.3.1",
     "@hookform/resolvers": "^5.2.2",
     "@radix-ui/react-accordion": "^1.2.12",
     "@radix-ui/react-alert-dialog": "^1.1.15",
@@ -57,7 +59,9 @@
     "date-fns": "^4.1.0",
     "embla-carousel-react": "^8.6.0",
     "input-otp": "^1.4.2",
+    "jsbarcode": "3.12.1",
     "lucide-react": "^0.575.0",
+    "pdf-lib": "1.17.1",
     "react": "^19.2.0",
     "react-day-picker": "^9.14.0",
     "react-dom": "^19.2.0",

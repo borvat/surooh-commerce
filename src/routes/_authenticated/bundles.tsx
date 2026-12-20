@@ -3,8 +3,10 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { usePermissions } from "@/lib/auth";
 import { Page, Table, Empty } from "@/components/app/page";
-import { BundleEditor, useCatalog, type CatalogRow } from "@/components/app/catalog";
-import { Photo, SharedNote, n } from "@/components/app/merchant";
+import { BundleEditor } from "@/components/app/catalog";
+import { useCatalog, type CatalogRow } from "@/components/app/catalog-query";
+import { Photo, SharedNote } from "@/components/app/merchant";
+import { n } from "@/components/app/display";
 
 export const Route = createFileRoute("/_authenticated/bundles")({
   head: () => ({

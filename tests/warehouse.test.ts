@@ -220,3 +220,16 @@ describe("migration guard", () => {
     expect(sql).toContain("provider in ('fake','sendcloud')");
   });
 });
+
+test("scans progress to a second row of the same component and reject ambiguous codes", () => {
+  const part = lines()[1]!;
+  const rows = [{ ...part }, { ...part }];
+  expect(scanPick(rows, part.sku)).toMatchObject({ ok: true, line_index: 0 });
+  expect(scanPick(rows, part.sku)).toMatchObject({ ok: true, line_index: 1, complete: true });
+  expect(scanPack(rows, part.sku)).toMatchObject({ ok: true, line_index: 0 });
+  expect(scanPack(rows, part.sku)).toMatchObject({ ok: true, line_index: 1, complete: true });
+  const conflict = lines();
+  conflict[0]!.barcode = conflict[1]!.sku;
+  expect(scanPick(conflict, conflict[1]!.sku).ok).toBe(false);
+  expect(conflict.map((l) => l.quantity_picked)).toEqual([0, 0]);
+});

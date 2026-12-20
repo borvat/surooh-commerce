@@ -4,10 +4,10 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tag } from "@/components/app/page";
-import { n } from "@/components/app/merchant";
+import { n } from "@/components/app/display";
 import { errMsg, setProductMaster } from "@/lib/inventory";
 import { unified, SYNC_AR } from "@/lib/unified-stock";
-import type { CatalogRow } from "@/components/app/catalog";
+import type { CatalogRow } from "@/components/app/catalog-query";
 
 /** One product → one stock → one reference → many offers. bol values are observations only. */
 export function UnifiedOffers({

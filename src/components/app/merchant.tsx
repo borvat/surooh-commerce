@@ -1,3 +1,4 @@
+import { n } from "./display";
 import { useEffect, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -31,8 +32,6 @@ import {
 
 export const sel =
   "h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus:outline-none focus:ring-1 focus:ring-ring";
-export const n = (v: number | null | undefined) => (v ?? 0).toLocaleString("en-US");
-
 export function F({
   label,
   help,

@@ -261,7 +261,7 @@ export function pickBolPrimaryImageUrl(payload: unknown): string | null {
       ?.assets ?? [];
   const ordered = [
     ...assets.filter((a) => (a.usage ?? "").toUpperCase() === "PRIMARY"),
-    ...assets.filter((a) => (a.usage ?? "").toUpperCase() !== "PRIMARY"),
+    ...assets.filter((a) => !a.usage),
   ];
   for (const asset of ordered) {
     const variants = asset.variants ?? [];

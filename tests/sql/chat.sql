@@ -15,6 +15,8 @@ insert into sales_channels(organization_id,code,name,status,provider,is_demo)
  select id,'QA','Test profile','connected','bol',false from organizations where slug in ('access-team-a','access-team-b');
 insert into bol_readonly_records(organization_id,channel_id,kind,external_id,raw)
  select organization_id,id,'invoice','TEST-01','{}' from sales_channels where code='QA' and name='Test profile';
+update sales_channels set supervisor_id='26000000-0000-4000-8000-000000000002'
+ where organization_id='26000000-0000-4000-8000-000000000010' and code='QA';
 set local role authenticated;
 do $$
 declare a uuid:='26000000-0000-4000-8000-000000000010'; b uuid:='26000000-0000-4000-8000-000000000020';

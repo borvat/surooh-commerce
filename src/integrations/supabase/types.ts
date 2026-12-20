@@ -5696,6 +5696,7 @@ export type Database = {
       };
       company_directory: {
         Row: {
+          assignment_pending: boolean | null;
           created_at: string | null;
           disabled: boolean | null;
           display_name: string | null;
@@ -6032,9 +6033,38 @@ export type Database = {
         };
         Returns: number;
       };
+      apply_member_change: {
+        Args: {
+          _allow: boolean;
+          _member: string;
+          _org: string;
+          _section: string;
+        };
+        Returns: undefined;
+      };
+      apply_member_role: {
+        Args: {
+          _email: string;
+          _org: string;
+          _role: Database["public"]["Enums"]["app_role"];
+        };
+        Returns: undefined;
+      };
       apply_retail_observations: {
         Args: { _channel: string; _rows: Json; _run: string; _source: string };
         Returns: number;
+      };
+      apply_store_setup: {
+        Args: { _channel: string; _event: string; _profile: Json };
+        Returns: undefined;
+      };
+      apply_sync_settings: {
+        Args: {
+          _channel_id: string;
+          _enabled: boolean;
+          _interval_minutes: number;
+        };
+        Returns: undefined;
       };
       bootstrap_user: { Args: Record<PropertyKey, never>; Returns: string };
       can_operate: { Args: { _org: string }; Returns: boolean };
@@ -6092,6 +6122,10 @@ export type Database = {
       chat_action: {
         Args: { _data: Json; _event: string; _org: string };
         Returns: string;
+      };
+      check_delegation: {
+        Args: { _member: string; _org: string };
+        Returns: undefined;
       };
       choose_company: { Args: { _org: string }; Returns: undefined };
       claim_channel_sync: {
@@ -6179,6 +6213,7 @@ export type Database = {
       };
       inventory_snapshot: { Args: { _org: string }; Returns: Json };
       is_org_member: { Args: { _org: string }; Returns: boolean };
+      may_manage_store: { Args: { _channel: string }; Returns: boolean };
       may_read_thread: {
         Args: { _org: string; _thread: string };
         Returns: boolean;

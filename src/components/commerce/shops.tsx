@@ -318,7 +318,7 @@ function Shop({
                 {item(
                   UserRoundPlus,
                   "المشرف على المتجر",
-                  supervisor?.name ?? (s.supervisor_id ? "يحتاج مراجعة" : "دون تخصيص"),
+                  supervisor?.name ?? (s.supervisor_id ? "يحتاج مراجعة" : "المشرف العام فقط"),
                   false,
                   true,
                 )}

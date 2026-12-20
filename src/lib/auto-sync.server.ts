@@ -455,7 +455,9 @@ export async function syncChannelNow(
 export async function runDueAutoSyncs(
   trigger: "auto" | "cron",
   orgId?: string,
+  channelIds?: string[],
 ): Promise<SyncRunResult[]> {
+  if (trigger === "auto" && (!orgId || !channelIds?.length)) return [];
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   let q = supabaseAdmin
     .from("sales_channels")
@@ -464,6 +466,7 @@ export async function runDueAutoSyncs(
     .eq("status", "connected")
     .eq("auto_sync_enabled" as never, true);
   if (orgId) q = q.eq("organization_id", orgId);
+  if (channelIds) q = q.in("id", channelIds);
   const { data: channels, error } = await q;
   if (error) throw new Error(error.message);
   const due = (channels ?? []).filter((c) => approvedReader(c) && isSyncDue(c));

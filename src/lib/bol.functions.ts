@@ -584,7 +584,18 @@ export const runAutoSync = createServerFn({ method: "POST" })
     });
     if (!allowed || !canRead) return { ran: 0, results: [] };
     const { runDueAutoSyncs } = await import("./auto-sync.server");
-    const results = await runDueAutoSyncs("auto", orgId as string);
+    const { data: channels, error } = await context.supabase
+      .from("sales_channels")
+      .select("id")
+      .eq("organization_id", orgId)
+      .eq("provider", "bol")
+      .eq("auto_sync_enabled", true);
+    if (error) throw new Error(error.message);
+    const results = await runDueAutoSyncs(
+      "auto",
+      orgId,
+      (channels ?? []).map((c) => c.id),
+    );
     return { ran: results.length, results };
   });
 

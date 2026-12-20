@@ -15,16 +15,40 @@ insert into sales_channels(organization_id,code,name,status,provider,is_demo)
  select id,'QA','Test profile','connected','bol',false from organizations where slug in ('access-team-a','access-team-b');
 insert into bol_readonly_records(organization_id,channel_id,kind,external_id,raw)
  select organization_id,id,'invoice','TEST-01','{}' from sales_channels where code='QA' and name='Test profile';
+update sales_channels set supervisor_id='26000000-0000-4000-8000-000000000002'
+ where organization_id='26000000-0000-4000-8000-000000000010' and code='QA';
 set local role authenticated;
 do $$
 declare a uuid:='26000000-0000-4000-8000-000000000010'; b uuid:='26000000-0000-4000-8000-000000000020';
  director text:='{"sub":"26000000-0000-4000-8000-000000000001","role":"authenticated"}';
  supervisor text:='{"sub":"26000000-0000-4000-8000-000000000002","role":"authenticated"}';
  seller text:='{"sub":"26000000-0000-4000-8000-000000000003","role":"authenticated"}';
- uid uuid:='26000000-0000-4000-8000-000000000003'; aid uuid:='26000000-0000-4000-8000-000000000002'; r uuid; blocked boolean; new_org uuid;
+ uid uuid:='26000000-0000-4000-8000-000000000003'; channel uuid; aid uuid:='26000000-0000-4000-8000-000000000002'; r uuid; blocked boolean; new_org uuid;
 begin
  perform set_config('request.jwt.claims',supervisor,true);
  assert (select count(*)=1 from sales_channels);
+ select id into strict channel from sales_channels;
+ assert may_manage_store(channel);
+ perform set_config('request.jwt.claims',director,true);
+ perform save_store_setup(channel,'supervisor','{}');
+ assert exists(select from company_directory where organization_id=a and user_id=aid and assignment_pending);
+ assert not exists(select from chat_contacts where organization_id=a and user_id=aid);
+ perform set_config('request.jwt.claims',supervisor,true);
+ assert not is_org_member(a);
+ assert not may_manage_store(channel);
+ assert not exists(select from sales_channels);
+ blocked:=false;
+ begin perform save_store_setup(channel,'profile','{}'); exception when others then blocked:=true; end;
+ assert blocked;
+ blocked:=false;
+ begin perform set_channel_auto_sync(channel,true,1); exception when others then blocked:=true; end;
+ assert blocked;
+ perform set_config('request.jwt.claims',director,true);
+ perform save_store_setup(channel,'supervisor',jsonb_build_object('user_id',aid));
+ assert exists(select from company_directory where organization_id=a and user_id=aid and not assignment_pending);
+ assert exists(select from chat_contacts where organization_id=a and user_id=aid);
+ perform set_config('request.jwt.claims',supervisor,true);
+ assert may_manage_store(channel);
  assert not section_allowed(a,'المستخدمون');
  assert not is_org_member(b);
  blocked:=false;
@@ -61,6 +85,19 @@ begin
  blocked:=false;
  begin perform set_member_role(a,'assistant@example.test','admin'); exception when others then blocked:=true; end;
  assert blocked;
+ perform set_config('request.jwt.claims',director,true);
+ perform change_member(a,aid,'المالية',false);
+ perform set_config('request.jwt.claims',supervisor,true);
+ assert not section_allowed(a,'المالية');
+ blocked:=false;
+ begin perform change_member(a,uid,'المالية',true); exception when others then blocked:=true; end;
+ assert blocked;
+ blocked:=false;
+ begin perform set_member_role(a,'assistant@example.test','accounting'); exception when others then blocked:=true; end;
+ assert blocked;
+ perform set_config('request.jwt.claims',director,true);
+ perform change_member(a,aid,'المالية',true);
+ perform set_config('request.jwt.claims',supervisor,true);
  perform change_member(a,uid,'المالية',true);
  perform set_config('request.jwt.claims',seller,true);
  assert (select count(*)=1 from bol_readonly_records where kind='invoice');

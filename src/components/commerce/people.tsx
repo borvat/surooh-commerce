@@ -201,6 +201,11 @@ export function AccessForm({
             </select>
           </Field>
         )}
+        {owner && (kind === "invite" || kind === "role") && (
+          <div className="wide muted">
+            لمنح مشرف الشركة حق الدخول، أسند إليه متجرًا في صفحة تسجيل المتجر.
+          </div>
+        )}
         {kind === "request" && (
           <Input wide label="اسم المؤسسة" name="name" required maxLength={140} />
         )}
@@ -238,7 +243,9 @@ export function AccessForm({
           <div className="wide">
             <Notice icon={v.disabled ? UserCheck : Ban} color={v.disabled ? "blue" : "red"}>
               {v.disabled
-                ? "استعادة الوصول وفق صلاحيات الحساب المحفوظة."
+                ? v.assignment_pending
+                  ? "سيبقى الحساب بانتظار إسناد متجر من المشرف العام."
+                  : "استعادة الوصول وفق صلاحيات الحساب المحفوظة."
                 : "يتوقف وصول المستخدم لبيانات هذه الشركة فورًا وتبقى سجلّاته محفوظة."}
             </Notice>
           </div>

@@ -1,4 +1,4 @@
-import { memberName, roleTone, labelRole } from "@/lib/people";
+import { memberName, roleTone, labelRole, membershipState, membershipLabels } from "@/lib/people";
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import {
@@ -21,6 +21,7 @@ import {
   Btn,
   EmptyState,
   FileExport,
+  Jump,
   Notice,
   Pages,
   Panel,
@@ -73,7 +74,7 @@ function UsersPage() {
   const manage = rights.allowed("المستخدمون");
   const list = (members.data ?? []).filter((m) => !org || m.organization_id === org);
   const count = (r: string) => list.filter((v) => v.role === r).length;
-  const stateCount = (state: string) => list.filter((v) => v.disabled === (state === "off")).length;
+  const stateCount = (state: string) => list.filter((v) => membershipState(v) === state).length;
   const rows = list.filter(
     (m) =>
       (!q ||
@@ -82,7 +83,7 @@ function UsersPage() {
           .toLowerCase()
           .includes(q)) &&
       (!role || m.role === role) &&
-      (!state || m.disabled === (state === "off")) &&
+      (!state || membershipState(m) === state) &&
       (!date || m.created_at?.startsWith(date)),
   );
   if (get("order", "new") === "new") rows.reverse();
@@ -124,7 +125,7 @@ function UsersPage() {
                   company(m.organization_id)?.name,
                   labelRole(m),
                   m.sections?.join("، "),
-                  m.disabled ? "موقوف" : "نشط",
+                  membershipLabels[membershipState(m)],
                 ])}
               />
             </>
@@ -221,6 +222,7 @@ function UsersPage() {
           options={[
             ["active", "نشط"],
             ["off", "موقوف"],
+            ["pending", "بانتظار إسناد متجر"],
           ]}
         />
         <input
@@ -323,9 +325,17 @@ function UsersPage() {
                       </td>
                       <td>{localDate(v.last_seen_at, true)}</td>
                       <td>
-                        <Pill color={v.disabled ? "red" : "green"}>
-                          {v.disabled ? "موقوف" : "نشط"}
+                        <Pill color={v.disabled ? "red" : v.assignment_pending ? "amber" : "green"}>
+                          {membershipLabels[membershipState(v)]}
                         </Pill>
+                        {v.assignment_pending &&
+                          !v.disabled &&
+                          v.organization_id === me?.orgId &&
+                          me?.role === "owner" && (
+                            <Jump className="text-btn" href="/store">
+                              إسناد متجر
+                            </Jump>
+                          )}
                       </td>
                       <td>
                         <MemberActions act={edit} v={v} />

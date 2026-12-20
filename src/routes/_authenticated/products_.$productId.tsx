@@ -17,16 +17,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Page, Tag } from "@/components/app/page";
 import { Photo } from "@/components/app/merchant";
-import { BundleEditor, useCatalog } from "@/components/app/catalog";
-import {
-  listingTraits,
-  TraitBadges,
-  ReadOnlyBanner,
-  ReadOnlyNote,
-  fulfilLabel,
-} from "@/components/app/offer-card";
+import { BundleEditor } from "@/components/app/catalog";
+import { useCatalog } from "@/components/app/catalog-query";
+import { listingTraits, fulfilLabel } from "@/components/app/catalog-details";
+import { TraitBadges, ReadOnlyBanner, ReadOnlyNote } from "@/components/app/offer-card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { BundleExplain, bundleParts } from "@/components/app/bundle-view";
+import { BundleExplain } from "@/components/app/bundle-view";
+import { bundleParts } from "@/components/app/catalog-details";
 import { UnifiedOffers } from "@/components/app/unified-offers";
 import { unified } from "@/lib/unified-stock";
 import {
@@ -48,8 +45,8 @@ import {
 } from "@/lib/inventory";
 import { usePermissions } from "@/lib/auth";
 import { getBolProductPage } from "@/lib/bol.functions";
-import { n } from "@/components/app/merchant";
-import type { CatalogRow } from "@/components/app/catalog";
+import { n } from "@/components/app/display";
+import type { CatalogRow } from "@/components/app/catalog-query";
 
 export const Route = createFileRoute("/_authenticated/products_/$productId")({
   head: () => ({

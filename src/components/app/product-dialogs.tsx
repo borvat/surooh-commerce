@@ -11,7 +11,8 @@ import {
   DialogTitle,
   DialogFooter,
 } from "@/components/ui/dialog";
-import { Field, selectCls, useInvalidateStock } from "@/components/app/forms";
+import { Field, selectCls } from "@/components/app/forms";
+import { useInvalidateStock } from "@/components/app/catalog-query";
 import {
   saveProduct,
   getBom,

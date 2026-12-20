@@ -6,7 +6,8 @@ import { AlertTriangle, CheckCircle2, CircleDashed } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tag } from "@/components/app/page";
-import { Photo, n } from "@/components/app/merchant";
+import { Photo } from "@/components/app/merchant";
+import { n } from "@/components/app/display";
 import {
   errMsg,
   resetProductAttribute,
@@ -22,7 +23,7 @@ import {
   STATUS_AR,
   type MasterAttr,
 } from "@/lib/product-master";
-import type { CatalogRow } from "@/components/app/catalog";
+import type { CatalogRow } from "@/components/app/catalog-query";
 
 const tone = {
   confirmed: "success",

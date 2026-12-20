@@ -4,8 +4,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { usePermissions } from "@/lib/auth";
 import { Page, Table, Empty, Tag } from "@/components/app/page";
-import { useCatalog } from "@/components/app/catalog";
-import { ItemDialog, StockDialog, Photo, n } from "@/components/app/merchant";
+import { useCatalog } from "@/components/app/catalog-query";
+import { ItemDialog, StockDialog, Photo } from "@/components/app/merchant";
+import { n } from "@/components/app/display";
 import type { ComponentRow } from "@/lib/inventory";
 
 export const Route = createFileRoute("/_authenticated/components")({

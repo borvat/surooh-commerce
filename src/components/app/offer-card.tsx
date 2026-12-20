@@ -1,3 +1,4 @@
+import { listingTraits, fulfilLabel } from "./catalog-details";
 import { useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -8,17 +9,9 @@ import { Lock, Eye, Loader2, Truck, Warehouse } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { errMsg } from "@/lib/inventory";
-import type { CatalogRow } from "@/components/app/catalog";
+import type { CatalogRow } from "@/components/app/catalog-query";
 
 type Listing = CatalogRow["listings"][number];
-
-export function listingTraits(l: Listing) {
-  return {
-    color: l.variant_color || l.bol_colour || null,
-    pack: l.variant_pack ?? l.bol_pack ?? null,
-    label: l.variant_label || null,
-  };
-}
 
 export function TraitBadges({
   listings,
@@ -107,10 +100,6 @@ export function ReadOnlyBanner() {
       <span>{bolBannerText(enabled)}</span>
     </div>
   );
-}
-
-export function fulfilLabel(m: string | null | undefined) {
-  return m === "FBB" ? "تشحنه bol.com" : "نشحن نحن";
 }
 
 /** One bol offer (per account), READ ONLY — bol.com writes are disabled. */

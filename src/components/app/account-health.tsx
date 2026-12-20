@@ -1,9 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { CheckCircle2, AlertTriangle } from "lucide-react";
 import { channelCredentialStatus } from "@/lib/inventory";
-import { useCatalog } from "@/components/app/catalog";
+import { useCatalog } from "@/components/app/catalog-query";
 import { productHealth } from "@/lib/product-master";
-import { fmtDate } from "@/components/app/ui-bits";
+import { fmtDate } from "@/components/app/display";
 
 /** Connection health (API) and data health (catalog quality) kept strictly separate. */
 export function AccountHealth() {

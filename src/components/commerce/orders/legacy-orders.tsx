@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { cancelOrder, errMsg, fulfillOrder, listOrders, PAGE_SIZE } from "@/lib/inventory";
 import { usePermissions } from "@/lib/auth";
-import { fmtDate } from "@/components/app/ui-bits";
+import { fmtDate } from "@/components/app/display";
 import { Page, Table, Empty, Tag } from "@/components/app/page";
 
 import { NewOrderDialog } from "@/components/app/merchant";

@@ -12,9 +12,10 @@ import {
   DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
-import { Photo, n } from "@/components/app/merchant";
+import { Photo } from "@/components/app/merchant";
+import { n } from "@/components/app/display";
 import { Tag } from "@/components/app/page";
-import type { CatalogRow } from "@/components/app/catalog";
+import type { CatalogRow } from "@/components/app/catalog-query";
 import {
   compareSame,
   confLabel,

@@ -19,6 +19,7 @@ import { Route as AuthenticatedChannelsRouteImport } from './routes/_authenticat
 import { Route as AuthenticatedComponentsRouteImport } from './routes/_authenticated/components'
 import { Route as AuthenticatedDashboardRouteImport } from './routes/_authenticated/dashboard'
 import { Route as AuthenticatedDiagnosticsRouteImport } from './routes/_authenticated/diagnostics'
+import { Route as AuthenticatedFinanceRouteImport } from './routes/_authenticated/finance'
 import { Route as AuthenticatedImportRouteImport } from './routes/_authenticated/import'
 import { Route as AuthenticatedMappingsRouteImport } from './routes/_authenticated/mappings'
 import { Route as AuthenticatedMotherStockRouteImport } from './routes/_authenticated/mother-stock'
@@ -33,6 +34,7 @@ import { Route as AuthenticatedReviewRouteImport } from './routes/_authenticated
 import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticated/settings'
 import { Route as AuthenticatedSetupRouteImport } from './routes/_authenticated/setup'
 import { Route as AuthenticatedStoreRouteImport } from './routes/_authenticated/store'
+import { Route as AuthenticatedTradersRouteImport } from './routes/_authenticated/traders'
 import { Route as AuthenticatedWarehouseRouteImport } from './routes/_authenticated/warehouse'
 import { Route as AuthenticatedProductsProductIdRouteImport } from './routes/_authenticated/products_.$productId'
 
@@ -86,6 +88,11 @@ const AuthenticatedDiagnosticsRoute =
     path: '/diagnostics',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedFinanceRoute = AuthenticatedFinanceRouteImport.update({
+  id: '/finance',
+  path: '/finance',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedImportRoute = AuthenticatedImportRouteImport.update({
   id: '/import',
   path: '/import',
@@ -157,6 +164,11 @@ const AuthenticatedStoreRoute = AuthenticatedStoreRouteImport.update({
   path: '/store',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedTradersRoute = AuthenticatedTradersRouteImport.update({
+  id: '/traders',
+  path: '/traders',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedWarehouseRoute = AuthenticatedWarehouseRouteImport.update({
   id: '/warehouse',
   path: '/warehouse',
@@ -179,6 +191,7 @@ export interface FileRoutesByFullPath {
   '/components': typeof AuthenticatedComponentsRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
   '/diagnostics': typeof AuthenticatedDiagnosticsRoute
+  '/finance': typeof AuthenticatedFinanceRoute
   '/import': typeof AuthenticatedImportRoute
   '/mappings': typeof AuthenticatedMappingsRoute
   '/mother-stock': typeof AuthenticatedMotherStockRoute
@@ -193,6 +206,7 @@ export interface FileRoutesByFullPath {
   '/settings': typeof AuthenticatedSettingsRoute
   '/setup': typeof AuthenticatedSetupRoute
   '/store': typeof AuthenticatedStoreRoute
+  '/traders': typeof AuthenticatedTradersRoute
   '/warehouse': typeof AuthenticatedWarehouseRoute
   '/products/$productId': typeof AuthenticatedProductsProductIdRoute
 }
@@ -206,6 +220,7 @@ export interface FileRoutesByTo {
   '/components': typeof AuthenticatedComponentsRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
   '/diagnostics': typeof AuthenticatedDiagnosticsRoute
+  '/finance': typeof AuthenticatedFinanceRoute
   '/import': typeof AuthenticatedImportRoute
   '/mappings': typeof AuthenticatedMappingsRoute
   '/mother-stock': typeof AuthenticatedMotherStockRoute
@@ -220,6 +235,7 @@ export interface FileRoutesByTo {
   '/settings': typeof AuthenticatedSettingsRoute
   '/setup': typeof AuthenticatedSetupRoute
   '/store': typeof AuthenticatedStoreRoute
+  '/traders': typeof AuthenticatedTradersRoute
   '/warehouse': typeof AuthenticatedWarehouseRoute
   '/products/$productId': typeof AuthenticatedProductsProductIdRoute
 }
@@ -235,6 +251,7 @@ export interface FileRoutesById {
   '/_authenticated/components': typeof AuthenticatedComponentsRoute
   '/_authenticated/dashboard': typeof AuthenticatedDashboardRoute
   '/_authenticated/diagnostics': typeof AuthenticatedDiagnosticsRoute
+  '/_authenticated/finance': typeof AuthenticatedFinanceRoute
   '/_authenticated/import': typeof AuthenticatedImportRoute
   '/_authenticated/mappings': typeof AuthenticatedMappingsRoute
   '/_authenticated/mother-stock': typeof AuthenticatedMotherStockRoute
@@ -249,6 +266,7 @@ export interface FileRoutesById {
   '/_authenticated/settings': typeof AuthenticatedSettingsRoute
   '/_authenticated/setup': typeof AuthenticatedSetupRoute
   '/_authenticated/store': typeof AuthenticatedStoreRoute
+  '/_authenticated/traders': typeof AuthenticatedTradersRoute
   '/_authenticated/warehouse': typeof AuthenticatedWarehouseRoute
   '/_authenticated/products_/$productId': typeof AuthenticatedProductsProductIdRoute
 }
@@ -264,6 +282,7 @@ export interface FileRouteTypes {
     | '/components'
     | '/dashboard'
     | '/diagnostics'
+    | '/finance'
     | '/import'
     | '/mappings'
     | '/mother-stock'
@@ -278,6 +297,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/setup'
     | '/store'
+    | '/traders'
     | '/warehouse'
     | '/products/$productId'
   fileRoutesByTo: FileRoutesByTo
@@ -291,6 +311,7 @@ export interface FileRouteTypes {
     | '/components'
     | '/dashboard'
     | '/diagnostics'
+    | '/finance'
     | '/import'
     | '/mappings'
     | '/mother-stock'
@@ -305,6 +326,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/setup'
     | '/store'
+    | '/traders'
     | '/warehouse'
     | '/products/$productId'
   id:
@@ -319,6 +341,7 @@ export interface FileRouteTypes {
     | '/_authenticated/components'
     | '/_authenticated/dashboard'
     | '/_authenticated/diagnostics'
+    | '/_authenticated/finance'
     | '/_authenticated/import'
     | '/_authenticated/mappings'
     | '/_authenticated/mother-stock'
@@ -333,6 +356,7 @@ export interface FileRouteTypes {
     | '/_authenticated/settings'
     | '/_authenticated/setup'
     | '/_authenticated/store'
+    | '/_authenticated/traders'
     | '/_authenticated/warehouse'
     | '/_authenticated/products_/$productId'
   fileRoutesById: FileRoutesById
@@ -414,6 +438,13 @@ declare module '@tanstack/react-router' {
       path: '/diagnostics'
       fullPath: '/diagnostics'
       preLoaderRoute: typeof AuthenticatedDiagnosticsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/finance': {
+      id: '/_authenticated/finance'
+      path: '/finance'
+      fullPath: '/finance'
+      preLoaderRoute: typeof AuthenticatedFinanceRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/import': {
@@ -514,6 +545,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedStoreRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/traders': {
+      id: '/_authenticated/traders'
+      path: '/traders'
+      fullPath: '/traders'
+      preLoaderRoute: typeof AuthenticatedTradersRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/warehouse': {
       id: '/_authenticated/warehouse'
       path: '/warehouse'
@@ -538,6 +576,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedComponentsRoute: typeof AuthenticatedComponentsRoute
   AuthenticatedDashboardRoute: typeof AuthenticatedDashboardRoute
   AuthenticatedDiagnosticsRoute: typeof AuthenticatedDiagnosticsRoute
+  AuthenticatedFinanceRoute: typeof AuthenticatedFinanceRoute
   AuthenticatedImportRoute: typeof AuthenticatedImportRoute
   AuthenticatedMappingsRoute: typeof AuthenticatedMappingsRoute
   AuthenticatedMotherStockRoute: typeof AuthenticatedMotherStockRoute
@@ -552,6 +591,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedSettingsRoute: typeof AuthenticatedSettingsRoute
   AuthenticatedSetupRoute: typeof AuthenticatedSetupRoute
   AuthenticatedStoreRoute: typeof AuthenticatedStoreRoute
+  AuthenticatedTradersRoute: typeof AuthenticatedTradersRoute
   AuthenticatedWarehouseRoute: typeof AuthenticatedWarehouseRoute
   AuthenticatedProductsProductIdRoute: typeof AuthenticatedProductsProductIdRoute
 }
@@ -563,6 +603,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedComponentsRoute: AuthenticatedComponentsRoute,
   AuthenticatedDashboardRoute: AuthenticatedDashboardRoute,
   AuthenticatedDiagnosticsRoute: AuthenticatedDiagnosticsRoute,
+  AuthenticatedFinanceRoute: AuthenticatedFinanceRoute,
   AuthenticatedImportRoute: AuthenticatedImportRoute,
   AuthenticatedMappingsRoute: AuthenticatedMappingsRoute,
   AuthenticatedMotherStockRoute: AuthenticatedMotherStockRoute,
@@ -577,6 +618,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedSettingsRoute: AuthenticatedSettingsRoute,
   AuthenticatedSetupRoute: AuthenticatedSetupRoute,
   AuthenticatedStoreRoute: AuthenticatedStoreRoute,
+  AuthenticatedTradersRoute: AuthenticatedTradersRoute,
   AuthenticatedWarehouseRoute: AuthenticatedWarehouseRoute,
   AuthenticatedProductsProductIdRoute: AuthenticatedProductsProductIdRoute,
 }

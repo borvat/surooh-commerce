@@ -112,40 +112,28 @@ export type ScanResult =
   | { ok: true; line_index: number; complete: boolean }
   | { ok: false; reason: "unknown_code" | "already_complete" | "empty" };
 
-export function scanPick(lines: PickLine[], code: string): ScanResult {
+function scan(lines: PickLine[], code: string, mode: "pick" | "pack"): ScanResult {
   const trimmed = code.trim();
   if (!trimmed) return { ok: false, reason: "empty" };
-  const idx = lines.findIndex(
-    (l) => l.sku === trimmed || (l.barcode != null && l.barcode === trimmed),
-  );
-  if (idx < 0) return { ok: false, reason: "unknown_code" };
-  const line = lines[idx]!;
-  if (line.quantity_picked >= line.quantity_required)
-    return { ok: false, reason: "already_complete" };
-  line.quantity_picked += 1;
+  const match = (row: PickLine) => row.sku === trimmed || row.barcode === trimmed;
+  const components = new Set(lines.filter(match).map((row) => row.component_id));
+  if (components.size !== 1) return { ok: false, reason: "unknown_code" };
+  const total = mode === "pick" ? "quantity_picked" : "quantity_packed";
+  const limit = mode === "pick" ? "quantity_required" : "quantity_picked";
+  const index = lines.findIndex((row) => match(row) && row[total] < row[limit]);
+  if (index < 0) return { ok: false, reason: "already_complete" };
+  lines[index]![total] += 1;
   return {
     ok: true,
-    line_index: idx,
-    complete: lines.every((l) => l.quantity_picked >= l.quantity_required),
+    line_index: index,
+    complete: lines.every((row) => row[total] === row.quantity_required),
   };
 }
-
-export function scanPack(lines: PickLine[], code: string): ScanResult {
-  const trimmed = code.trim();
-  if (!trimmed) return { ok: false, reason: "empty" };
-  const idx = lines.findIndex(
-    (l) => l.sku === trimmed || (l.barcode != null && l.barcode === trimmed),
-  );
-  if (idx < 0) return { ok: false, reason: "unknown_code" };
-  const line = lines[idx]!;
-  if (line.quantity_packed >= line.quantity_picked)
-    return { ok: false, reason: "already_complete" };
-  line.quantity_packed += 1;
-  return {
-    ok: true,
-    line_index: idx,
-    complete: lines.every((l) => l.quantity_packed >= l.quantity_required),
-  };
+export function scanPick(lines: PickLine[], code: string) {
+  return scan(lines, code, "pick");
+}
+export function scanPack(lines: PickLine[], code: string) {
+  return scan(lines, code, "pack");
 }
 
 // ---- Receiving (partial) ----

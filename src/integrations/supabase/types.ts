@@ -278,13 +278,6 @@ export type Database = {
             foreignKeyName: "bol_readonly_records_channel_id_fkey";
             columns: ["channel_id"];
             isOneToOne: false;
-            referencedRelation: "channel_summary";
-            referencedColumns: ["id"];
-          },
-          {
-            foreignKeyName: "bol_readonly_records_channel_id_fkey";
-            columns: ["channel_id"];
-            isOneToOne: false;
             referencedRelation: "sales_channels";
             referencedColumns: ["id"];
           },
@@ -475,13 +468,6 @@ export type Database = {
             foreignKeyName: "channel_credentials_channel_id_fkey";
             columns: ["channel_id"];
             isOneToOne: true;
-            referencedRelation: "channel_summary";
-            referencedColumns: ["id"];
-          },
-          {
-            foreignKeyName: "channel_credentials_channel_id_fkey";
-            columns: ["channel_id"];
-            isOneToOne: true;
             referencedRelation: "sales_channels";
             referencedColumns: ["id"];
           },
@@ -624,13 +610,6 @@ export type Database = {
             foreignKeyName: "channel_listings_channel_id_fkey";
             columns: ["channel_id"];
             isOneToOne: false;
-            referencedRelation: "channel_summary";
-            referencedColumns: ["id"];
-          },
-          {
-            foreignKeyName: "channel_listings_channel_id_fkey";
-            columns: ["channel_id"];
-            isOneToOne: false;
             referencedRelation: "sales_channels";
             referencedColumns: ["id"];
           },
@@ -738,13 +717,6 @@ export type Database = {
           trigger?: string;
         };
         Relationships: [
-          {
-            foreignKeyName: "channel_sync_runs_channel_id_fkey";
-            columns: ["channel_id"];
-            isOneToOne: false;
-            referencedRelation: "channel_summary";
-            referencedColumns: ["id"];
-          },
           {
             foreignKeyName: "channel_sync_runs_channel_id_fkey";
             columns: ["channel_id"];
@@ -1443,13 +1415,6 @@ export type Database = {
             foreignKeyName: "inventory_outbox_channel_id_fkey";
             columns: ["channel_id"];
             isOneToOne: false;
-            referencedRelation: "channel_summary";
-            referencedColumns: ["id"];
-          },
-          {
-            foreignKeyName: "inventory_outbox_channel_id_fkey";
-            columns: ["channel_id"];
-            isOneToOne: false;
             referencedRelation: "sales_channels";
             referencedColumns: ["id"];
           },
@@ -1914,13 +1879,6 @@ export type Database = {
             columns: ["bol_account_id"];
             isOneToOne: false;
             referencedRelation: "bol_accounts";
-            referencedColumns: ["id"];
-          },
-          {
-            foreignKeyName: "mother_child_offers_channel_id_fkey";
-            columns: ["channel_id"];
-            isOneToOne: false;
-            referencedRelation: "channel_summary";
             referencedColumns: ["id"];
           },
           {
@@ -2739,13 +2697,6 @@ export type Database = {
             foreignKeyName: "order_workflow_channel_id_fkey";
             columns: ["channel_id"];
             isOneToOne: false;
-            referencedRelation: "channel_summary";
-            referencedColumns: ["id"];
-          },
-          {
-            foreignKeyName: "order_workflow_channel_id_fkey";
-            columns: ["channel_id"];
-            isOneToOne: false;
             referencedRelation: "sales_channels";
             referencedColumns: ["id"];
           },
@@ -2942,13 +2893,6 @@ export type Database = {
           warehouse_id?: string;
         };
         Relationships: [
-          {
-            foreignKeyName: "orders_channel_id_fkey";
-            columns: ["channel_id"];
-            isOneToOne: false;
-            referencedRelation: "channel_summary";
-            referencedColumns: ["id"];
-          },
           {
             foreignKeyName: "orders_channel_id_fkey";
             columns: ["channel_id"];
@@ -3931,13 +3875,6 @@ export type Database = {
             foreignKeyName: "retail_invoice_requests_channel_id_fkey";
             columns: ["channel_id"];
             isOneToOne: false;
-            referencedRelation: "channel_summary";
-            referencedColumns: ["id"];
-          },
-          {
-            foreignKeyName: "retail_invoice_requests_channel_id_fkey";
-            columns: ["channel_id"];
-            isOneToOne: false;
             referencedRelation: "sales_channels";
             referencedColumns: ["id"];
           },
@@ -4608,13 +4545,6 @@ export type Database = {
             foreignKeyName: "seller_documents_channel_id_fkey";
             columns: ["channel_id"];
             isOneToOne: false;
-            referencedRelation: "channel_summary";
-            referencedColumns: ["id"];
-          },
-          {
-            foreignKeyName: "seller_documents_channel_id_fkey";
-            columns: ["channel_id"];
-            isOneToOne: false;
             referencedRelation: "sales_channels";
             referencedColumns: ["id"];
           },
@@ -4917,13 +4847,6 @@ export type Database = {
           organization_id?: string;
         };
         Relationships: [
-          {
-            foreignKeyName: "store_activity_channel_id_fkey";
-            columns: ["channel_id"];
-            isOneToOne: false;
-            referencedRelation: "channel_summary";
-            referencedColumns: ["id"];
-          },
           {
             foreignKeyName: "store_activity_channel_id_fkey";
             columns: ["channel_id"];
@@ -5599,47 +5522,7 @@ export type Database = {
           sync_status: string | null;
         };
         ComputedFields: never;
-        Insert: {
-          account_label?: string | null;
-          active?: boolean | null;
-          id?: string | null;
-          is_demo?: boolean | null;
-          last_auto_sync_at?: string | null;
-          last_order_sync_at?: string | null;
-          name?: string | null;
-          organization_id?: string | null;
-          provider?: string | null;
-          status?: string | null;
-          store_name?: string | null;
-          sync_error?: never;
-          sync_sources?: Json | null;
-          sync_status?: string | null;
-        };
-        Update: {
-          account_label?: string | null;
-          active?: boolean | null;
-          id?: string | null;
-          is_demo?: boolean | null;
-          last_auto_sync_at?: string | null;
-          last_order_sync_at?: string | null;
-          name?: string | null;
-          organization_id?: string | null;
-          provider?: string | null;
-          status?: string | null;
-          store_name?: string | null;
-          sync_error?: never;
-          sync_sources?: Json | null;
-          sync_status?: string | null;
-        };
-        Relationships: [
-          {
-            foreignKeyName: "sales_channels_organization_id_fkey";
-            columns: ["organization_id"];
-            isOneToOne: false;
-            referencedRelation: "organizations";
-            referencedColumns: ["id"];
-          },
-        ];
+        Relationships: [];
       };
       chat_contacts: {
         Row: {
@@ -5650,15 +5533,7 @@ export type Database = {
           user_id: string | null;
         };
         ComputedFields: never;
-        Relationships: [
-          {
-            foreignKeyName: "organization_members_organization_id_fkey";
-            columns: ["organization_id"];
-            isOneToOne: false;
-            referencedRelation: "organizations";
-            referencedColumns: ["id"];
-          },
-        ];
+        Relationships: [];
       };
       chat_inbox: {
         Row: {
@@ -5709,15 +5584,7 @@ export type Database = {
           user_id: string | null;
         };
         ComputedFields: never;
-        Relationships: [
-          {
-            foreignKeyName: "organization_members_organization_id_fkey";
-            columns: ["organization_id"];
-            isOneToOne: false;
-            referencedRelation: "organizations";
-            referencedColumns: ["id"];
-          },
-        ];
+        Relationships: [];
       };
       display_preferences: {
         Row: {
@@ -5729,31 +5596,7 @@ export type Database = {
           reporting_rate: number | null;
         };
         ComputedFields: never;
-        Insert: {
-          currency?: string | null;
-          language?: string | null;
-          notifications?: boolean | null;
-          organization_id?: string | null;
-          rate_date?: string | null;
-          reporting_rate?: number | null;
-        };
-        Update: {
-          currency?: string | null;
-          language?: string | null;
-          notifications?: boolean | null;
-          organization_id?: string | null;
-          rate_date?: string | null;
-          reporting_rate?: number | null;
-        };
-        Relationships: [
-          {
-            foreignKeyName: "platform_settings_organization_id_fkey";
-            columns: ["organization_id"];
-            isOneToOne: true;
-            referencedRelation: "organizations";
-            referencedColumns: ["id"];
-          },
-        ];
+        Relationships: [];
       };
       member_activity: {
         Row: {
@@ -5766,33 +5609,7 @@ export type Database = {
           organization_id: string | null;
         };
         ComputedFields: never;
-        Insert: {
-          action?: string | null;
-          actor?: string | null;
-          created_at?: string | null;
-          entity?: string | null;
-          entity_id?: string | null;
-          id?: never;
-          organization_id?: string | null;
-        };
-        Update: {
-          action?: string | null;
-          actor?: string | null;
-          created_at?: string | null;
-          entity?: string | null;
-          entity_id?: string | null;
-          id?: never;
-          organization_id?: string | null;
-        };
-        Relationships: [
-          {
-            foreignKeyName: "audit_log_organization_id_fkey";
-            columns: ["organization_id"];
-            isOneToOne: false;
-            referencedRelation: "organizations";
-            referencedColumns: ["id"];
-          },
-        ];
+        Relationships: [];
       };
       v_component_availability: {
         Row: {
@@ -5855,13 +5672,6 @@ export type Database = {
         };
         ComputedFields: never;
         Relationships: [
-          {
-            foreignKeyName: "channel_listings_channel_id_fkey";
-            columns: ["channel_id"];
-            isOneToOne: false;
-            referencedRelation: "channel_summary";
-            referencedColumns: ["id"];
-          },
           {
             foreignKeyName: "channel_listings_channel_id_fkey";
             columns: ["channel_id"];
@@ -6345,6 +6155,17 @@ export type Database = {
       save_store_setup: {
         Args: { _channel: string; _event: string; _profile: Json };
         Returns: undefined;
+      };
+      scan_pick_item: {
+        Args: {
+          _code: string;
+          _expected: number;
+          _line: string;
+          _mode: string;
+          _org: string;
+          _request: string;
+        };
+        Returns: string;
       };
       section_allowed: {
         Args: { _org: string; _section: string };

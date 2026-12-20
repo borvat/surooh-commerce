@@ -1,343 +1,326 @@
-import { useRef, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { supabase } from "@/integrations/supabase/client";
-import { Page, Table, Empty, Tag, Card } from "@/components/app/page";
-import { CARRIERS, FakeShippingAdapter, scanPack, scanPick, type PickLine } from "@/lib/warehouse";
-
-// Phase 1 tables are not in generated Supabase types yet (migration not
-// applied to a live project). Query them through a narrow untyped view;
-// regenerate types after the migration lands on staging.
-interface Row {
-  [key: string]: string | number | boolean | null | undefined;
-  id?: string;
-  code?: string;
-  kind?: string;
-  name?: string;
-  barcode?: string | null;
-  active?: boolean;
-  reference?: string | null;
-  status?: string;
-  expected_at?: string | null;
-  currency?: string;
-  order_number?: number;
-  ship_country?: string | null;
-  assigned_carrier?: string | null;
-  queue_priority?: number;
-  carrier?: string;
-  provider?: string;
-  tracking_code?: string | null;
-  reason?: string | null;
-  refund_cents?: number | null;
-  refund_state?: string;
-  sku?: string;
-  available?: number;
-  safety_stock?: number;
-  suggested_qty?: number;
-  component_id?: string;
-  quantity_required?: number;
-  quantity_picked?: number;
-  quantity_packed?: number;
-  req?: number;
-  picked?: number;
-  packed?: number;
-  platform_code?: string;
-  on_hand?: number;
-  location_code?: string;
-  counted_qty?: number;
-  system_qty?: number;
-  variance?: number;
-}
-async function listRows(table: string, order = "created_at"): Promise<Row[]> {
-  const client = supabase as unknown as {
-    from: (t: string) => {
-      select: (c: string) => {
-        order: (
-          c: string,
-          o: { ascending: boolean },
-        ) => {
-          limit: (n: number) => Promise<{ data: Row[] | null; error: { message: string } | null }>;
-        };
-      };
-    };
-  };
-  const { data, error } = await client
-    .from(table)
-    .select("*")
-    .order(order, { ascending: false })
-    .limit(100);
-  if (error) throw new Error(error.message);
-  return data ?? [];
-}
-
+import { CARRIERS, FakeShippingAdapter } from "@/lib/warehouse";
+import { useFilters, labelOf } from "@/lib/commerce-ui";
+import { useMe, usePermissions } from "@/lib/auth";
+import { useSource } from "@/lib/commerce-queries";
+import { euro, localDate } from "@/lib/commerce";
 import { Stockroom } from "@/components/commerce/stockroom";
-import { useFilters } from "@/lib/commerce-ui";
-import { Jump } from "@/components/commerce/kit";
+import { ComponentStation } from "@/components/commerce/stockroom/component-station";
+import {
+  Btn,
+  EmptyState,
+  Jump,
+  Notice,
+  Pages,
+  Panel,
+  SourceHealth,
+} from "@/components/commerce/kit";
+import { usePages } from "@/components/commerce/ui-tools";
+
 export const Route = createFileRoute("/_authenticated/warehouse")({
   head: () => ({ meta: [{ title: "المستودع · سروح كومرسي" }] }),
   component: WarehouseRoute,
 });
 function WarehouseRoute() {
   const { get } = useFilters();
-  return get("section") === "components" ? (
-    <>
-      <Jump href="/warehouse" className="control secondary">
-        العودة إلى المستودع
-      </Jump>
-      <WarehousePage />
-    </>
-  ) : (
-    <Stockroom />
-  );
+  return get("section") === "components" ? <WarehousePage /> : <Stockroom />;
 }
 
-function useRows(table: string) {
-  return useQuery({ queryKey: ["warehouse", table], queryFn: () => listRows(table) });
-}
-
-function SectionTable({
+const labels: Record<string, string> = {
+  open: "مفتوح",
+  cancelled: "ملغي",
+  confirmed: "مؤكّد",
+  delivered: "تم التسليم",
+  draft: "مسودة",
+  received: "مستلم",
+  sent: "مرسل",
+  completed: "مكتمل",
+  processing: "قيد التجهيز",
+  dispatched: "أُرسل",
+  pending: "قيد الانتظار",
+  shipped: "تم الشحن",
+  returned: "مرتجع",
+  fulfilled: "مكتمل",
+  partial: "جزئي",
+  packed: "مغلّف",
+  reserved: "محجوز",
+  created: "جديد",
+  new: "جديد",
+  approved: "مقبول",
+  awaiting_shipment: "بانتظار الشحن",
+  aisle: "ممر",
+  shelf: "رف",
+  bin: "خانة",
+  rack: "حامل",
+  zone: "منطقة",
+  location: "موقع",
+  returns: "مرتجعات",
+  receiving: "استلام",
+  picking: "التقاط",
+};
+function SectionTable<T>({
   head,
   rows,
   cells,
+  rowKey,
   empty,
 }: {
   head: string[];
-  rows: Row[] | undefined;
-  cells: (r: Row) => (string | number | boolean | null | undefined)[];
+  rows: T[] | undefined;
+  cells: (row: T) => ReactNode[];
+  rowKey: (row: T) => string | null;
   empty: string;
 }) {
+  const pager = usePages(rows ?? [], head.join("/"), 15);
+  if (!rows) return null;
+  if (!rows.length) return <EmptyState>{empty}</EmptyState>;
   return (
-    <Table head={head}>
-      {!rows || rows.length === 0 ? (
-        <Empty cols={head.length} text={empty} />
-      ) : (
-        rows.map((r, i) => (
-          <tr key={String(r.id ?? i)}>
-            {cells(r).map((c, j) => (
-              <td key={j} className="px-4 py-3">
-                {c == null ? "—" : String(c)}
-              </td>
+    <>
+      <div className="scroller">
+        <table className="data">
+          <thead>
+            <tr>
+              {head.map((h) => (
+                <th key={h}>{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {pager.visible.map((r) => (
+              <tr key={rowKey(r)}>
+                {cells(r).map((value, j) => (
+                  <td key={head[j]}>{value ?? "—"}</td>
+                ))}
+              </tr>
             ))}
-          </tr>
-        ))
-      )}
-    </Table>
+          </tbody>
+        </table>
+      </div>
+      <Pages {...pager.controls} />
+    </>
   );
 }
-
-function ScanStation() {
-  const [lines, setLines] = useState<PickLine[]>([]);
-  const [mode, setMode] = useState<"pick" | "pack">("pick");
-  const [code, setCode] = useState("");
-  const inputRef = useRef<HTMLInputElement>(null);
-  const pickLines = useRows("pick_list_lines");
-
-  function loadDemoLines() {
-    // Operator loads an open pick list; until then the station stays empty.
-    const rows = pickLines.data ?? [];
-    setLines(
-      rows.map((r) => ({
-        component_id: String(r.component_id ?? ""),
-        sku: String(r.sku ?? r.component_id ?? ""),
-        barcode: r.barcode ? String(r.barcode) : null,
-        quantity_required: Number(r.quantity_required ?? 0),
-        quantity_picked: Number(r.quantity_picked ?? 0),
-        quantity_packed: Number(r.quantity_packed ?? 0),
-      })),
-    );
-    if (rows.length === 0) toast.info("Geen open picklijst gevonden");
-  }
-
-  function onScan(e: React.FormEvent) {
-    e.preventDefault();
-    const next = lines.map((l) => ({ ...l }));
-    const result = mode === "pick" ? scanPick(next, code) : scanPack(next, code);
-    if (!result.ok) {
-      toast.error(
-        result.reason === "unknown_code"
-          ? "Onbekende barcode"
-          : result.reason === "already_complete"
-            ? "Regel al compleet"
-            : "Lege scan",
-      );
-    } else {
-      setLines(next);
-      if (result.complete)
-        toast.success(mode === "pick" ? "Picklijst compleet" : "Inpakken compleet");
-    }
-    setCode("");
-    inputRef.current?.focus();
-  }
-
-  return (
-    <Card>
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <Button variant={mode === "pick" ? "default" : "outline"} onClick={() => setMode("pick")}>
-          Picken
-        </Button>
-        <Button variant={mode === "pack" ? "default" : "outline"} onClick={() => setMode("pack")}>
-          Inpakken
-        </Button>
-        <Button variant="outline" onClick={loadDemoLines}>
-          Laad open picklijst
-        </Button>
-      </div>
-      <form onSubmit={onScan} className="mb-4 flex items-end gap-2">
-        <div className="flex-1">
-          <Label htmlFor="scan">Scan barcode of SKU</Label>
-          <Input
-            id="scan"
-            ref={inputRef}
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
-            placeholder="Scan hier…"
-            autoFocus
-          />
-        </div>
-        <Button type="submit">Verwerk</Button>
-      </form>
-      <SectionTable
-        head={["SKU", "Nodig", "Gepickt", "Ingepakt"]}
-        rows={lines.map((l) => ({
-          id: l.component_id,
-          sku: l.sku,
-          req: l.quantity_required,
-          picked: l.quantity_picked,
-          packed: l.quantity_packed,
-        }))}
-        cells={(r) => [r.sku, r.req, r.picked, r.packed]}
-        empty="Nog geen picklijst geladen"
-      />
-    </Card>
-  );
+async function testFakeLabel() {
+  const adapter = new FakeShippingAdapter();
+  const r = await adapter.createShipment({
+    order_id: "test",
+    carrier: "postnl",
+    idempotency_key: `ui-test-${Date.now()}`,
+  });
+  toast.success(`محاكاة محلية فقط · ${r.tracking_code}`);
 }
 
 function WarehousePage() {
-  const locations = useRows("warehouse_locations");
-  const pos = useRows("purchase_orders");
-  const orders = useRows("orders");
-  const shipments = useRows("shipments");
-  const returns = useRows("returns");
-  const reorder = useQuery({
-    queryKey: ["warehouse", "v_reorder_suggestions"],
-    queryFn: () => listRows("v_reorder_suggestions", "suggested_qty"),
-  });
-
-  async function testFakeLabel() {
-    const adapter = new FakeShippingAdapter();
-    const r = await adapter.createShipment({
-      order_id: "test",
-      carrier: "postnl",
-      idempotency_key: `ui-test-${Date.now()}`,
-    });
-    toast.success(`Testlabel (fake): ${r.tracking_code} — geen echt label`);
-  }
-
+  const filters = useFilters();
+  const { data: me } = useMe();
+  const org = me?.orgId ?? "";
+  const { allowed } = usePermissions();
+  const tabs = [
+    ["locations", "المواقع", "المستودع"],
+    ["receipts", "استلام المشتريات", "التجار"],
+    ["queue", "قائمة الطلبات", "الطلبات"],
+    ["scan", "الالتقاط والتغليف", "الطلبات"],
+    ["shipments", "الشحن", "الطلبات"],
+    ["returns", "المرتجعات", "الطلبات"],
+    ["reorder", "إعادة الطلب", "المستودع"],
+  ] as const;
+  const visible = tabs.filter((t) => allowed(t[2]));
+  const tab = visible.find((t) => t[0] === filters.get("tab", "locations"));
+  const active = tab?.[0];
+  const locations = useSource(
+    "component-places",
+    () =>
+      supabase
+        .from("warehouse_locations")
+        .select("id,code,kind,name,barcode,active")
+        .eq("organization_id", org)
+        .order("code")
+        .order("id"),
+    active === "locations",
+  );
+  const purchases = useSource(
+    "component-purchases",
+    () =>
+      supabase
+        .from("purchase_orders")
+        .select("id,reference,status,expected_at,currency")
+        .eq("organization_id", org)
+        .order("created_at", { ascending: false })
+        .order("id"),
+    active === "receipts",
+  );
+  const queue = useSource(
+    "component-orders",
+    () =>
+      supabase
+        .from("orders")
+        .select("id,order_number,status,ship_country,assigned_carrier,queue_priority")
+        .eq("organization_id", org)
+        .order("queue_priority")
+        .order("id"),
+    active === "queue",
+  );
+  const shipments = useSource(
+    "component-shipments",
+    () =>
+      supabase
+        .from("shipments")
+        .select("id,carrier,status,provider,tracking_code")
+        .eq("organization_id", org)
+        .order("created_at", { ascending: false })
+        .order("id"),
+    active === "shipments",
+  );
+  const returns = useSource(
+    "component-returns",
+    () =>
+      supabase
+        .from("returns")
+        .select("id,status,reason,refund_cents,refund_state")
+        .eq("organization_id", org)
+        .order("created_at", { ascending: false })
+        .order("id"),
+    active === "returns",
+  );
+  const reorder = useSource(
+    "component-reorder",
+    () =>
+      supabase
+        .from("v_reorder_suggestions")
+        .select("component_id,sku,name,available,safety_stock,suggested_qty")
+        .eq("organization_id", org)
+        .order("suggested_qty", { ascending: false })
+        .order("component_id"),
+    active === "reorder",
+  );
+  const current = {
+    locations,
+    receipts: purchases,
+    queue,
+    shipments,
+    returns,
+    reorder,
+    scan: null,
+  }[active ?? "scan"];
   return (
-    <Page
-      title="المستودع"
-      intro="مواقع ورفوف وجرد بمسح باركود وتصحيح كمية ونقل موقع بسجل حركة. موقع المنتج يظهر ببطاقة الأمية وبالباكبون."
-      actions={<Tag tone="warning">Verzending: testmodus (fake adapter)</Tag>}
-    >
-      <Tabs defaultValue="locaties">
-        <TabsList className="mb-4 flex flex-wrap">
-          <TabsTrigger value="locaties">Locaties</TabsTrigger>
-          <TabsTrigger value="ontvangst">Ontvangst</TabsTrigger>
-          <TabsTrigger value="orders">Orderwachtrij</TabsTrigger>
-          <TabsTrigger value="scan">Pick &amp; pack</TabsTrigger>
-          <TabsTrigger value="verzending">Verzending</TabsTrigger>
-          <TabsTrigger value="retouren">Retouren</TabsTrigger>
-          <TabsTrigger value="inkoop">Inkoopadvies</TabsTrigger>
-          <Jump href="/warehouse?section=count" className="control secondary">
+    <div className="stack">
+      <div className="toolbar">
+        <h2 className="subtitle">عمليات المكوّنات</h2>
+        <div className="controls">
+          <Jump className="control secondary" href="/warehouse">
+            العودة إلى المستودع
+          </Jump>
+          <Jump className="control primary" href="/warehouse?section=count">
             جرد وباركود
           </Jump>
-        </TabsList>
-
-        <TabsContent value="locaties">
-          <SectionTable
-            head={["Code", "Type", "Naam", "Barcode", "Actief"]}
-            rows={locations.data}
-            cells={(r) => [r.code, r.kind, r.name, r.barcode, r.active ? "ja" : "nee"]}
-            empty="Nog geen locaties. Maak zones en vakken aan zodra de migratie actief is."
-          />
-        </TabsContent>
-
-        <TabsContent value="ontvangst">
-          <SectionTable
-            head={["Referentie", "Status", "Verwacht", "Valuta"]}
-            rows={pos.data}
-            cells={(r) => [r.reference, r.status, r.expected_at, r.currency]}
-            empty="Geen inkooporders. Deelleveringen worden per regel ontvangen."
-          />
-        </TabsContent>
-
-        <TabsContent value="orders">
-          <SectionTable
-            head={["Order", "Status", "Land", "Vervoerder", "Prioriteit"]}
-            rows={orders.data}
-            cells={(r) => [
-              r.order_number,
-              r.status,
-              r.ship_country,
-              r.assigned_carrier,
-              r.queue_priority,
-            ]}
-            empty="Geen orders in de wachtrij"
-          />
-        </TabsContent>
-
-        <TabsContent value="scan">
-          <ScanStation />
-        </TabsContent>
-
-        <TabsContent value="verzending">
-          <Card className="mb-4">
-            <p className="mb-3 text-sm text-muted-foreground">
-              Vervoerders: {CARRIERS.map((c) => c.label).join(" · ")}. Labels zijn nu testlabels via
-              de fake adapter; een echt Sendcloud-account start pas na goedkeuring.
-            </p>
-            <Button onClick={testFakeLabel}>Maak testlabel</Button>
-          </Card>
-          <SectionTable
-            head={["Vervoerder", "Status", "Provider", "Tracking"]}
-            rows={shipments.data}
-            cells={(r) => [r.carrier, r.status, r.provider, r.tracking_code]}
-            empty="Nog geen zendingen"
-          />
-        </TabsContent>
-
-        <TabsContent value="retouren">
-          <SectionTable
-            head={["Status", "Reden", "Terugbetaling", "Status terugbetaling"]}
-            rows={returns.data}
-            cells={(r) => [
-              r.status,
-              r.reason,
-              r.refund_cents != null ? `€ ${(Number(r.refund_cents) / 100).toFixed(2)}` : null,
-              r.refund_state,
-            ]}
-            empty="Geen retouren. Ontvangst, inspectie en bestemming per regel."
-          />
-        </TabsContent>
-
-        <TabsContent value="inkoop">
-          <SectionTable
-            head={["SKU", "Naam", "Beschikbaar", "Veiligheidsvoorraad", "Advies"]}
-            rows={reorder.data}
-            cells={(r) => [r.sku, r.name, r.available, r.safety_stock, r.suggested_qty]}
-            empty="Alles boven de veiligheidsvoorraad"
-          />
-          <p className="mt-3 text-sm text-muted-foreground">
-            Marge per product/kanaal/order verschijnt zodra inkoopprijzen zijn ingevoerd;
-            ontbrekende kosten blijven zichtbaar als ontbrekend, nooit geschat.
-          </p>
-        </TabsContent>
-      </Tabs>
-    </Page>
+        </div>
+      </div>
+      <nav className="chips" aria-label="عمليات المكوّنات">
+        {visible.map(([id, label]) => (
+          <Btn
+            key={id}
+            aria-pressed={id === active}
+            variant={id === active ? "primary" : "secondary"}
+            onClick={() => filters.update({ tab: id, pick: "", step: "" }, false)}
+          >
+            {label}
+          </Btn>
+        ))}
+      </nav>
+      {!tab ? (
+        <EmptyState>هذه العملية غير متاحة لصلاحيات الحساب.</EmptyState>
+      ) : active === "scan" ? (
+        <ComponentStation />
+      ) : (
+        <Panel title={tab[1]}>
+          {current && <SourceHealth sources={[current]} />}
+          {active === "locations" && (
+            <SectionTable
+              head={["الرمز", "النوع", "الاسم", "الباركود", "الحالة"]}
+              rows={locations.data}
+              rowKey={(r) => r.id}
+              cells={(r) => [
+                r.code,
+                labelOf(r.kind, labels),
+                r.name,
+                r.barcode,
+                r.active ? "نشط" : "موقوف",
+              ]}
+              empty="لا توجد مواقع بعد."
+            />
+          )}
+          {active === "receipts" && (
+            <SectionTable
+              head={["المرجع", "الحالة", "الموعد المتوقع", "العملة"]}
+              rows={purchases.data}
+              rowKey={(r) => r.id}
+              cells={(r) => [
+                r.reference,
+                labelOf(r.status, labels),
+                localDate(r.expected_at),
+                r.currency,
+              ]}
+              empty="لا توجد طلبات شراء."
+            />
+          )}
+          {active === "queue" && (
+            <SectionTable
+              head={["الطلب", "الحالة", "الدولة", "الناقل", "الأولوية"]}
+              rows={queue.data}
+              rowKey={(r) => r.id}
+              cells={(r) => [
+                r.order_number,
+                labelOf(r.status, labels),
+                r.ship_country,
+                r.assigned_carrier,
+                r.queue_priority,
+              ]}
+              empty="لا توجد طلبات مكوّنات."
+            />
+          )}
+          {active === "shipments" && (
+            <>
+              <Notice action={<Btn onClick={testFakeLabel}>محاكاة ملصق</Btn>}>
+                محاكاة محلية لشركات الشحن فقط · {CARRIERS.map((c) => c.label).join("، ")}. لا تُرسل
+                أي شحنة.
+              </Notice>
+              <SectionTable
+                head={["الناقل", "الحالة", "المزوّد", "التتبّع"]}
+                rows={shipments.data}
+                rowKey={(r) => r.id}
+                cells={(r) => [r.carrier, labelOf(r.status, labels), r.provider, r.tracking_code]}
+                empty="لا توجد شحنات مكوّنات."
+              />
+            </>
+          )}
+          {active === "returns" && (
+            <SectionTable
+              head={["الحالة", "السبب", "المبلغ المسترد", "حالة الاسترداد"]}
+              rows={returns.data}
+              rowKey={(r) => r.id}
+              cells={(r) => [
+                labelOf(r.status, labels),
+                r.reason,
+                r.refund_cents == null ? "—" : euro(r.refund_cents),
+                labelOf(r.refund_state, labels),
+              ]}
+              empty="لا توجد مرتجعات مكوّنات."
+            />
+          )}
+          {active === "reorder" && (
+            <SectionTable
+              head={["SKU", "الاسم", "المتاح", "مخزون الأمان", "المقترح"]}
+              rows={reorder.data}
+              rowKey={(r) => r.component_id}
+              cells={(r) => [r.sku, r.name, r.available, r.safety_stock, r.suggested_qty]}
+              empty="لا توجد توصيات لإعادة الطلب."
+            />
+          )}
+        </Panel>
+      )}
+    </div>
   );
 }

@@ -180,6 +180,9 @@ function OrderDetails({
             </div>
             <span>
               {l.units} وحدة · {l.pieces ?? "—"} قطعة
+              {!!l.cancelledUnits && (
+                <small className="bad">أُلغي {l.cancelledUnits} من الوحدات</small>
+              )}
             </span>
             <bdi>{euro(l.amount)}</bdi>
           </div>
@@ -321,7 +324,7 @@ export function OrderList({ flow = false }: { flow?: boolean }) {
                   o.store,
                   o.lines.map((l) => l.title).join("، "),
                   o.lines.reduce((a, l) => a + l.units, 0),
-                  euro(o.amount),
+                  o.active ? euro(o.amount) : "—",
                   stages[o.stage],
                   localDate(o.at, true),
                   o.tracking,
@@ -569,7 +572,15 @@ export function OrderList({ flow = false }: { flow?: boolean }) {
                               </div>
                             </Jump>
                           </td>
-                          <td>{num(qty)}</td>
+                          <td>
+                            {num(qty)}
+                            {!o.active && first?.cancelledUnits != null && (
+                              <small className="muted">
+                                أُلغي{" "}
+                                {num(o.lines.reduce((n, l) => n + (l.cancelledUnits ?? 0), 0))}
+                              </small>
+                            )}
+                          </td>
                           <td>
                             <bdi>{o.active ? euro(o.amount) : "—"}</bdi>
                           </td>

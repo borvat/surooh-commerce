@@ -1,3 +1,4 @@
+import { attachShipping, orderFilter } from "../src/lib/order-view";
 import { describe, expect, test } from "bun:test";
 import { amsterdamDayStart, pastDeadline } from "../src/lib/home-bol-orders";
 import {
@@ -115,6 +116,20 @@ describe("one calculation behind list, report and home", () => {
     expect(view.open).toHaveLength(2);
     expect(view.top).toHaveLength(0);
     expect(view.share).toBeNull();
+  });
+  test("cancelled orders retain product search and original quantity without affecting turnover", () => {
+    const row = order("north", "gone", "123", 2);
+    row.raw = {
+      orderItems: [{ product: { ean: "123" }, quantity: 2, quantityCancelled: 2, unitPrice: 10 }],
+    };
+    const bare = { ...order("north", "closed", "123"), status: "CANCELLED" };
+    const cancelled = salesIndex(catalog, [], [row, bare], [], [], now).bol;
+    const found = orderFilter(attachShipping(cancelled, []), { query: "P-a", stage: "cancelled" });
+    expect(found).toHaveLength(2);
+    expect(found[0]!.lines[0]).toMatchObject({ units: 0, cancelledUnits: 2, pieces: 0 });
+    expect(found[1]!.lines[0]).toMatchObject({ units: 0, cancelledUnits: 1, pieces: 0 });
+    expect(found.map((o) => o.amount)).toEqual([0, 0]);
+    expect(dailySnapshot(found, now)).toMatchObject({ amount: 0, profit: 0, top: [] });
   });
   test("historical cost, composite packs and missing values", () => {
     const combo = { ...product("kit"), kind: "composite" };

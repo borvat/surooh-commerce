@@ -185,6 +185,7 @@ export type SaleLine = {
   title: string;
   code: string;
   units: number;
+  cancelledUnits?: number | undefined;
   pieces: number | null;
   amount: number | null;
   profit: number | null;
@@ -261,52 +262,60 @@ export function salesIndex(
             now,
           ),
       );
-    const saleLines = items.filter(effectiveQty).map((item): SaleLine => {
-      const snap = snapshots.get("bol:" + id)?.find((s) => s.line_ref === String(item.orderItemId));
-      const offer = catalog.resolve(item, row.organization_id, row.channel_id);
-      const m = catalog.byId.get(snap?.mother_id ?? offer?.mother_id ?? "");
-      const code = bolItemKey(item);
-      const units = effectiveQty(item);
-      const pack = snap?.pieces_per_offer ?? offer?.pieces_from_mother ?? null;
-      const pieces = pack == null ? null : pack * units;
-      const amount = bolOrderAmountCents([item]);
-      const purchase = m ? catalog.purchase(m, at) : null;
-      const cost = snap
-        ? snap.unit_cost_cents
-        : purchase != null && pack != null
-          ? purchase * pack
-          : null;
-      const ship = snap ? snap.unit_shipping_cents : m?.shipping_cents;
-      const commission = lineCommissionCents(
-        item,
-        snap ? snap.unit_commission_cents : m?.commission_cents,
-      );
-      const profit =
-        amount == null || cost == null || ship == null || commission == null
-          ? null
-          : amount - (cost + ship) * units - commission;
-      return {
-        key: m?.id ?? `${row.channel_id}:${code}`,
-        mother: m,
-        offer,
-        code,
-        title: m?.name ?? item.product?.title ?? offer?.bol_name ?? (code || "منتج دون اسم"),
-        units,
-        pieces,
-        amount,
-        profit,
-        missingPurchase: cost == null,
-        purchase: cost == null ? null : cost * units,
-        shipping: ship == null ? null : ship * units,
-        commission,
-        snapshot: snap,
-        traderId: snap?.trader_id ?? m?.supplier_id ?? null,
-        fulfilment: item.fulfilment?.method ?? item.fulfilmentMethod ?? offer?.fulfillment ?? "—",
-      };
-    });
-    const amount =
-      bolOrderAmountCents(items) ??
-      (!items.some((i) => i.quantityCancelled) ? row.amount_cents : null);
+    // Preserve the cancelled order's catalogue identity so a return to the
+    // order history by SKU still finds it. Only effective units count as sales.
+    const saleLines = items
+      .filter((item) => !active || effectiveQty(item) > 0)
+      .map((item): SaleLine => {
+        const snap = snapshots
+          .get("bol:" + id)
+          ?.find((s) => s.line_ref === String(item.orderItemId));
+        const offer = catalog.resolve(item, row.organization_id, row.channel_id);
+        const m = catalog.byId.get(snap?.mother_id ?? offer?.mother_id ?? "");
+        const code = bolItemKey(item);
+        const units = active ? effectiveQty(item) : 0;
+        const cancelledUnits = active ? item.quantityCancelled : item.quantity;
+        const pack = snap?.pieces_per_offer ?? offer?.pieces_from_mother ?? null;
+        const pieces = pack == null ? null : pack * units;
+        const amount = active ? bolOrderAmountCents([item]) : 0;
+        const purchase = m ? catalog.purchase(m, at) : null;
+        const cost = snap
+          ? snap.unit_cost_cents
+          : purchase != null && pack != null
+            ? purchase * pack
+            : null;
+        const ship = snap ? snap.unit_shipping_cents : m?.shipping_cents;
+        const commission = !active
+          ? 0
+          : lineCommissionCents(item, snap ? snap.unit_commission_cents : m?.commission_cents);
+        const profit =
+          amount == null || cost == null || ship == null || commission == null
+            ? null
+            : amount - (cost + ship) * units - commission;
+        return {
+          key: m?.id ?? `${row.channel_id}:${code}`,
+          mother: m,
+          offer,
+          code,
+          title: m?.name ?? item.product?.title ?? offer?.bol_name ?? (code || "منتج دون اسم"),
+          units,
+          cancelledUnits,
+          pieces,
+          amount,
+          profit,
+          missingPurchase: cost == null,
+          purchase: cost == null ? null : cost * units,
+          shipping: ship == null ? null : ship * units,
+          commission,
+          snapshot: snap,
+          traderId: snap?.trader_id ?? m?.supplier_id ?? null,
+          fulfilment: item.fulfilment?.method ?? item.fulfilmentMethod ?? offer?.fulfillment ?? "—",
+        };
+      });
+    const amount = !active
+      ? 0
+      : (bolOrderAmountCents(items) ??
+        (!items.some((i) => i.quantityCancelled) ? row.amount_cents : null));
     const gross = totalKnown(saleLines.map((l) => l.amount));
     const profit =
       saleLines.length && gross === amount ? totalKnown(saleLines.map((l) => l.profit)) : null;

@@ -210,8 +210,16 @@ export function OrderList({ flow = false }: { flow?: boolean }) {
     org = get("org");
   const all = attachShipping(sales.all, shipments.data ?? []);
   const base = orderFilter(all, { source, store, day, query, sort, org });
-  const filtered = base.filter((row) => orderMatches(row, stage));
-  const count = (filter: string) => base.filter((o) => orderMatches(o, filter)).length;
+  const now = new Date();
+  const filtered = base.filter((row) => orderMatches(row, stage, now));
+  const counts = new Map<string, number>([[stage, filtered.length]]);
+  const count = (filter: string) => {
+    const seen = counts.get(filter);
+    if (seen != null) return seen;
+    const total = base.filter((o) => orderMatches(o, filter, now)).length;
+    counts.set(filter, total);
+    return total;
+  };
   const numberFor = (key: string) => (missingOfficial && !count(key) ? "—" : num(count(key)));
   const page = usePages(filtered, f.key, 8);
   const activeId = get("item");

@@ -1,6 +1,6 @@
 import { deliveredEvent } from "./bol-records";
 import type { Line, RecordRow, Sale } from "./commerce";
-import { todayRows, groupBy } from "./commerce";
+import { groupBy } from "./commerce";
 import { tradingZone } from "./home-bol-orders";
 import { ORDER_STAGES, periodStart, type SalesPeriod } from "./warehouse-study";
 export const stages: Record<string, string> = {
@@ -25,8 +25,11 @@ export const packageTypes: Record<string, string> = {
 export function periodValue(value: string, defaultPeriod: SalesPeriod = "today"): SalesPeriod {
   return Object.hasOwn(periods, value) ? (value as SalesPeriod) : defaultPeriod;
 }
-export const civilDay = (at: string | Date) =>
-  new Intl.DateTimeFormat("sv-SE", { timeZone: tradingZone }).format(new Date(at));
+const businessDay = new Intl.DateTimeFormat("sv-SE", { timeZone: tradingZone });
+export const civilDay = (at: string | Date) => {
+  const d = new Date(at);
+  return Number.isNaN(+d) ? "" : businessDay.format(d);
+};
 export function dateWindow(value: string, now = new Date()) {
   const key = periodValue(value);
   return { start: periodStart(key, now), end: now };
@@ -116,7 +119,7 @@ export function orderMatches(o: Sale, filter: string, now = new Date()) {
     case "open":
       return o.open;
     case "today":
-      return todayRows([o], now).length > 0;
+      return o.active && !!o.at && civilDay(o.at) === civilDay(now);
     case "late":
       return o.late;
     case "review":

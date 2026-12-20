@@ -24,23 +24,26 @@ export type Line = Tables<"order_workflow_lines">;
 export type RecordRow = Tables<"bol_readonly_records">;
 export type Price = Tables<"supplier_product_prices">;
 export type Channel = Tables<"channel_summary">;
+const euros = new Intl.NumberFormat("nl-NL", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+const countFormat = new Intl.NumberFormat("en-US");
+const day = { timeZone: tradingZone, day: "numeric", month: "short", year: "numeric" } as const;
+const dateOnly = new Intl.DateTimeFormat("ar-EG-u-nu-latn", day);
+const dateTime = new Intl.DateTimeFormat("ar-EG-u-nu-latn", {
+  ...day,
+  hour: "2-digit",
+  minute: "2-digit",
+});
 export const euro = (amount: number | null | undefined) =>
-  amount == null
-    ? "غير مثبت"
-    : new Intl.NumberFormat("nl-NL", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(
-        amount / 100,
-      ) + " €";
-export const numberLabel = (amount: number) => new Intl.NumberFormat("en-US").format(amount);
-export const localDate = (text: string | Date | null, withTime = false) =>
-  text
-    ? new Intl.DateTimeFormat("ar-EG-u-nu-latn", {
-        timeZone: tradingZone,
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-        ...(withTime ? { hour: "2-digit", minute: "2-digit" } : {}),
-      }).format(new Date(text))
-    : "—";
+  amount == null ? "غير مثبت" : euros.format(amount / 100) + " €";
+export const numberLabel = (amount: number) => countFormat.format(amount);
+export const localDate = (text: string | Date | null, withTime = false) => {
+  if (!text) return "—";
+  const value = new Date(text);
+  return Number.isNaN(+value) ? "—" : (withTime ? dateTime : dateOnly).format(value);
+};
 export const delta = (value: number | null, previous: number | null) => {
   if (value == null || previous == null) return null;
   if (previous === 0) return value === 0 ? 0 : null;

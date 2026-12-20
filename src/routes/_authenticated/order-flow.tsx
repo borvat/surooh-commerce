@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -15,6 +15,7 @@ import {
   type OrderStage,
   type SalesPeriod,
 } from "@/lib/warehouse-study";
+import { bolBestSince, type BolOrderRecord } from "@/lib/home-bol-orders";
 
 const db = supabase as unknown as {
   rpc: (n: string) => Promise<{ data: string | null; error: { message: string } | null }>;
@@ -30,7 +31,7 @@ export const Route = createFileRoute("/_authenticated/order-flow")({
 async function loadAll() {
   const { data: orgId, error } = await db.rpc("current_org_id");
   if (error) throw new Error(error.message);
-  const [o, l, m] = await Promise.all([
+  const [o, l, m, b] = await Promise.all([
     db
       .from("order_workflow")
       .select("*")
@@ -43,6 +44,11 @@ async function loadAll() {
       .select("id,name,sku,platform_code,color,size_label,image_url,warehouse_location")
       .eq("organization_id", orgId)
       .limit(1000),
+    db
+      .from("bol_readonly_records")
+      .select("status,amount_cents,occurred_at,raw")
+      .eq("kind", "order")
+      .limit(5000),
   ]);
   for (const r of [o, l, m]) if (r.error) throw new Error(r.error.message);
   return {
@@ -50,6 +56,7 @@ async function loadAll() {
     orders: (o.data ?? []) as Row[],
     lines: (l.data ?? []) as Row[],
     mothers: (m.data ?? []) as Row[],
+    bolOrders: (b.error ? [] : (b.data ?? [])) as BolOrderRecord[],
   };
 }
 
@@ -106,6 +113,11 @@ function OrderFlowPage() {
     pieces: "1",
     amount: "",
   });
+  useEffect(() => {
+    const section = new URLSearchParams(window.location.search).get("section");
+    if (section)
+      document.getElementById(`order-${section}`)?.scrollIntoView({ behavior: "smooth" });
+  }, [q.data]);
   const data = q.data;
   const orders = useMemo(() => data?.orders ?? [], [data]);
   const lines = useMemo(() => data?.lines ?? [], [data]);
@@ -120,6 +132,7 @@ function OrderFlowPage() {
           .toLowerCase()
           .includes(search.toLowerCase())),
   );
+  const bolBest = bolBestSince(data?.bolOrders ?? [], periodStart(period));
   const best = aggregateByMother(
     lines
       .filter((l) => new Date(l.created_at) >= periodStart(period))
@@ -209,7 +222,9 @@ function OrderFlowPage() {
         ))}
       </div>
       <Card className="mb-4">
-        <h2 className="mb-3 font-semibold">طلب يدوي/اختبار</h2>
+        <h2 id="order-new" className="mb-3 font-semibold">
+          طلب يدوي/اختبار
+        </h2>
         <div className="grid gap-2 sm:grid-cols-4">
           <Input
             placeholder="رقم الطلب"
@@ -428,7 +443,9 @@ function OrderFlowPage() {
       </Table>
       <Card className="mt-6">
         <div className="mb-3 flex flex-wrap items-center gap-2">
-          <h2 className="font-semibold">الأكثر مبيعاً</h2>
+          <h2 id="order-best" className="font-semibold">
+            الأكثر مبيعاً
+          </h2>
           {(
             [
               ["today", "اليوم"],
@@ -448,7 +465,21 @@ function OrderFlowPage() {
             </Button>
           ))}
         </div>
-        {best.length === 0 ? (
+        {bolBest.length > 0 ? (
+          bolBest.slice(0, 20).map((b) => (
+            <div key={b.ean} className="flex justify-between border-b py-2 text-sm">
+              <span>
+                {b.title ?? b.ean}{" "}
+                <span className="text-muted-foreground" dir="ltr">
+                  {b.ean}
+                </span>
+              </span>
+              <b>
+                {b.quantity} قطعة · {(b.amountCents / 100).toFixed(2)} €
+              </b>
+            </div>
+          ))
+        ) : best.length === 0 ? (
           <p className="text-sm text-muted-foreground">لا مبيعات بهذه المدة</p>
         ) : (
           best.slice(0, 20).map((b) => {

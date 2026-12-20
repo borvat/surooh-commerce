@@ -17,11 +17,24 @@ describe("home: every button works (Sam 2026-12-20)", () => {
     expect(home).toContain("signOut");
     expect(home).toContain("home-hidden-shortcuts");
   });
-  test("KPI cards, best rows, alert rows and heads navigate", () => {
-    expect(home).toContain('href="/order-flow"');
-    expect(home).toContain('href="/finance"');
+  test("every click lands on the page its label promises (Sam 2026-12-20)", () => {
+    // Orders KPI/sidebar/shortcut/date -> real bol orders page, not pakbon flow
+    expect(home).toContain('href="/orders"');
+    expect(home).toContain('{ to: "/orders", label: "الطلبات"');
+    expect(home).toContain('go("/orders")');
+    // Traders, not customers; warehouse, not a second products
+    expect(home).not.toContain("العملاء");
+    expect(home).toContain('label: "التجار"');
+    expect(home).toContain('{ to: "/warehouse", label: "المخزون"');
+    // Best sellers -> its report section; add order -> manual order form
+    expect(home).toContain("/order-flow?section=best");
+    expect(home).toContain("/order-flow?section=new");
+    // Alerts: each group its own filter, all-alerts really all
     expect(home).toContain("/mothers?filter=review");
     expect(home).toContain("/mothers?filter=zero");
+    expect(home).toContain("/mothers?filter=reorder");
+    expect(home).toContain("/mothers?filter=alerts");
+    expect(home).not.toContain('href="/warehouse"');
     expect(dash).toContain("orderHref");
   });
 });

@@ -68,10 +68,10 @@ export type HomeData = {
 const NAV = [
   { to: "/dashboard", label: "لوحة التحكم", Icon: ShoppingCart, active: true },
   { to: "/mothers", label: "المنتجات", Icon: Layers, active: false },
-  { to: "/warehouse", label: "المنتجات", Icon: Package, active: false },
-  { to: "/order-flow", label: "الطلبات", Icon: ShoppingCart, active: false },
+  { to: "/warehouse", label: "المخزون", Icon: Package, active: false },
+  { to: "/orders", label: "الطلبات", Icon: ShoppingCart, active: false },
   { to: "/channels", label: "القنوات", Icon: Share2, active: false },
-  { to: "/traders", label: "العملاء", Icon: Users, active: false },
+  { to: "/traders", label: "التجار", Icon: Users, active: false },
   { to: "/finance", label: "التقارير", Icon: BarChart3, active: false },
   { to: "/settings", label: "الإعدادات", Icon: Settings, active: false },
 ] as const;
@@ -86,7 +86,7 @@ const SHORTCUTS = [
     fg: "#2563eb",
   },
   {
-    to: "/order-flow",
+    to: "/orders",
     label: "الطلبات",
     sub: "متابعة ومعالجة الطلبيات",
     Icon: ShoppingCart,
@@ -103,8 +103,8 @@ const SHORTCUTS = [
   },
   {
     to: "/traders",
-    label: "العملاء",
-    sub: "بيانات العملاء",
+    label: "التجار",
+    sub: "بيانات التجار والمشتريات",
     Icon: Users,
     bg: "#dcfce7",
     fg: "#16a34a",
@@ -681,11 +681,11 @@ export function HomeApproved({ data: raw, onRefresh }: { data: HomeData; onRefre
                     />
                     <MenuItem
                       label={`إعادة طلب قريب — ${data.reorderCount}`}
-                      onClick={() => go("/warehouse")}
+                      onClick={() => go("/mothers?filter=reorder")}
                     />
                     <MenuItem
                       label="عرض جميع التنبيهات"
-                      onClick={() => go("/mothers?filter=review")}
+                      onClick={() => go("/mothers?filter=alerts")}
                     />
                   </span>
                 )}
@@ -756,7 +756,7 @@ export function HomeApproved({ data: raw, onRefresh }: { data: HomeData; onRefre
           <div style={{ padding: "22px 26px 0", boxSizing: "border-box" }}>
             <div style={{ display: "flex", gap: 14, height: 54 }}>
               <Link
-                to="/order-flow"
+                to={"/order-flow?section=new" as never}
                 style={{
                   width: 205,
                   borderRadius: 13,
@@ -784,9 +784,12 @@ export function HomeApproved({ data: raw, onRefresh }: { data: HomeData; onRefre
                         onRefresh?.();
                       }}
                     />
-                    <MenuItem label="طلبات اليوم" onClick={() => go("/order-flow")} />
+                    <MenuItem label="طلبات اليوم" onClick={() => go("/orders")} />
                     <MenuItem label="تقارير المبيعات" onClick={() => go("/finance")} />
-                    <MenuItem label="الأكثر مبيعاً" onClick={() => go("/order-flow")} />
+                    <MenuItem
+                      label="الأكثر مبيعاً"
+                      onClick={() => go("/order-flow?section=best")}
+                    />
                   </div>
                 )}
                 <button
@@ -825,7 +828,7 @@ export function HomeApproved({ data: raw, onRefresh }: { data: HomeData; onRefre
               }}
             >
               <Kpi
-                href="/order-flow"
+                href="/orders"
                 label="طلبات اليوم"
                 value={data.orders}
                 delta={data.ordersDelta}
@@ -860,7 +863,7 @@ export function HomeApproved({ data: raw, onRefresh }: { data: HomeData; onRefre
                 fg="#9333ea"
               />
               <article
-                onClick={() => go("/order-flow")}
+                onClick={() => go("/orders")}
                 style={{
                   ...card,
                   cursor: "pointer",
@@ -902,7 +905,7 @@ export function HomeApproved({ data: raw, onRefresh }: { data: HomeData; onRefre
                 </span>
                 <div style={{ fontSize: 16, color: "#475569", marginTop: 16 }}>{data.lateFoot}</div>
                 <Link
-                  to="/order-flow"
+                  to="/orders"
                   style={{
                     position: "absolute",
                     right: 24,
@@ -961,7 +964,7 @@ export function HomeApproved({ data: raw, onRefresh }: { data: HomeData; onRefre
                     </div>
                   </div>
                   <Link
-                    to="/order-flow"
+                    to={"/order-flow?section=best" as never}
                     style={{
                       color: "#2563eb",
                       fontWeight: 800,
@@ -978,7 +981,7 @@ export function HomeApproved({ data: raw, onRefresh }: { data: HomeData; onRefre
                     [1, 2, 3, 4, 5].map((rank) => (
                       <div
                         key={rank}
-                        onClick={() => go("/order-flow")}
+                        onClick={() => go("/order-flow?section=best")}
                         style={{
                           cursor: "pointer",
                           height: 126,
@@ -1170,7 +1173,7 @@ export function HomeApproved({ data: raw, onRefresh }: { data: HomeData; onRefre
                   ))}
                 </div>
                 <div
-                  onClick={() => go("/finance")}
+                  onClick={() => go("/order-flow?section=best")}
                   style={{
                     cursor: "pointer",
                     height: 58,
@@ -1337,7 +1340,7 @@ export function HomeApproved({ data: raw, onRefresh }: { data: HomeData; onRefre
                   </div>
                 ))}
                 <AlertHead
-                  href="/warehouse"
+                  href="/mothers?filter=reorder"
                   title="إعادة طلب قريب"
                   count={data.reorderCount}
                   bg="#eff6ff"
@@ -1347,7 +1350,7 @@ export function HomeApproved({ data: raw, onRefresh }: { data: HomeData; onRefre
                 {data.reorder.map((r, ri) => (
                   <div
                     key={r.title + ri}
-                    onClick={() => r.title !== "—" && go(r.href ?? "/warehouse")}
+                    onClick={() => r.title !== "—" && go(r.href ?? "/mothers?filter=reorder")}
                     style={{ ...alertRow, cursor: r.title !== "—" ? "pointer" : undefined }}
                   >
                     {r.title !== "—" ? (
@@ -1395,7 +1398,7 @@ export function HomeApproved({ data: raw, onRefresh }: { data: HomeData; onRefre
                   </div>
                 ))}
                 <Link
-                  to={"/mothers?filter=review" as never}
+                  to={"/mothers?filter=alerts" as never}
                   style={{
                     display: "flex",
                     justifyContent: "center",

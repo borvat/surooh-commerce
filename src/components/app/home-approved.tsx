@@ -14,6 +14,7 @@ import {
   Layers,
   LayoutGrid,
   Package,
+  PackageOpen,
   Plus,
   RefreshCcw,
   Search,
@@ -32,6 +33,8 @@ export type HomeData = {
   orders: string;
   ordersDelta: string;
   inProgress: string;
+  openOrders: string;
+  openFoot: string;
   sales: string;
   salesDelta: string;
   salesFoot: string;
@@ -821,7 +824,7 @@ export function HomeApproved({ data: raw, onRefresh }: { data: HomeData; onRefre
             <section
               style={{
                 display: "grid",
-                gridTemplateColumns: "repeat(4,1fr)",
+                gridTemplateColumns: "repeat(5,1fr)",
                 gap: 18,
                 marginTop: 22,
                 height: 330,
@@ -840,6 +843,21 @@ export function HomeApproved({ data: raw, onRefresh }: { data: HomeData; onRefre
                 Icon={ShoppingCart}
                 bg="#e8f1ff"
                 fg="#2563eb"
+              />
+              <Kpi
+                href="/orders"
+                label="طلبات مفتوحة"
+                value={data.openOrders}
+                delta="بدها معالجة"
+                deltaCaption="كل المفتوح على bol"
+                foot={
+                  <>
+                    <i style={dot} /> {data.openFoot}
+                  </>
+                }
+                Icon={PackageOpen}
+                bg="#fef3c7"
+                fg="#d97706"
               />
               <Kpi
                 href="/finance"
@@ -1674,6 +1692,7 @@ function Kpi({
   bg,
   fg,
   spark,
+  deltaCaption = "مقارنة بالأمس",
 }: {
   href: string;
   label: string;
@@ -1684,6 +1703,7 @@ function Kpi({
   bg: string;
   fg: string;
   spark?: boolean;
+  deltaCaption?: string;
 }) {
   const navigate = useNavigate();
   return (
@@ -1719,9 +1739,9 @@ function Kpi({
           marginTop: 14,
         }}
       >
-        {delta === "0%" ? delta : `↑ ${delta}`}
+        {/^\d/.test(delta) && delta !== "0%" ? `↑ ${delta}` : delta}
       </span>
-      <div style={{ fontSize: 16, color: "#475569", marginTop: 10 }}>مقارنة بالأمس</div>
+      <div style={{ fontSize: 16, color: "#475569", marginTop: 10 }}>{deltaCaption}</div>
       {spark ? (
         <svg
           viewBox="0 0 280 62"

@@ -77,3 +77,30 @@ describe("bol order amount from detail items", () => {
     });
   });
 });
+
+describe("live regression 2026-12-20", () => {
+  test("15 orders today = 296.85 EUR, best Home Defense Spray x3", () => {
+    const rows = Array.from({ length: 15 }, (_, i) => ({
+      status: i < 5 ? "OPEN" : "SHIPPED",
+      amount_cents: i === 0 ? 29685 - 14 * 1000 : 1000,
+      occurred_at: i === 1 ? null : `2026-12-20T0${i % 9}:15:00`,
+      raw: {
+        orderPlacedDateTime: "2026-12-20T06:15:00",
+        orderItems:
+          i < 3
+            ? [
+                {
+                  quantity: 1,
+                  unitPrice: 19.95,
+                  product: { ean: "8719327", title: "Home Defense Spray" },
+                },
+              ]
+            : [{ quantity: 1, unitPrice: 10, product: { ean: `900${i}`, title: `P${i}` } }],
+      },
+    }));
+    const s = bolHomeStats(rows as never, now);
+    expect(s.todayCount).toBe(15);
+    expect(s.todaySalesCents).toBe(29685);
+    expect(s.bestToday[0]).toMatchObject({ title: "Home Defense Spray", quantity: 3 });
+  });
+});

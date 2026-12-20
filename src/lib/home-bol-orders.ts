@@ -16,7 +16,11 @@ export type BolOrderRecord = {
   status: string | null;
   amount_cents: number | null;
   occurred_at: string | null;
-  raw?: { orderItems?: BolOrderItem[] } | null;
+  raw?: {
+    orderItems?: BolOrderItem[];
+    orderPlacedDateTime?: string;
+    dateTimeOrderPlaced?: string;
+  } | null;
 };
 
 export type BolBest = { ean: string; title: string | null; quantity: number; amountCents: number };
@@ -71,7 +75,10 @@ export function bolHomeStats(records: BolOrderRecord[], now = new Date()): BolHo
   const start = dayStart(now);
   const yStart = new Date(start);
   yStart.setDate(yStart.getDate() - 1);
-  const at = (r: BolOrderRecord) => (r.occurred_at ? new Date(r.occurred_at) : null);
+  const at = (r: BolOrderRecord) => {
+    const v = r.occurred_at ?? r.raw?.orderPlacedDateTime ?? r.raw?.dateTimeOrderPlaced;
+    return v ? new Date(v) : null;
+  };
   const inDay = (r: BolOrderRecord, from: Date, to?: Date) => {
     const t = at(r);
     return !!t && !Number.isNaN(t.getTime()) && t >= from && (!to || t < to);

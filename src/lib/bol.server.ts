@@ -38,20 +38,24 @@ export async function decryptSecret(ciphertext: string, iv: string) {
 export async function bolToken(clientId: string, clientSecret: string): Promise<string> {
   const res = await fetch("https://login.bol.com/token?grant_type=client_credentials", {
     method: "POST",
+    signal: AbortSignal.timeout(15000),
     headers: {
       Authorization: `Basic ${btoa(`${clientId}:${clientSecret}`)}`,
       Accept: "application/json",
     },
   });
   const body = await res.text();
-  if (!res.ok) throw new Error(`bol.com login failed [${res.status}]: ${body.slice(0, 300)}`);
+  if (!res.ok) throw new Error(`bol.com login failed [${res.status}]`);
   const json = JSON.parse(body) as { access_token?: string };
   if (!json.access_token) throw new Error("bol.com login returned no token");
   return json.access_token;
 }
 
 async function call(token: string, path: string, init: RequestInit & { accept?: string } = {}) {
+  // This release is read-only even on hosts with a legacy stock-test flag.
+  if ((init.method ?? "GET") !== "GET") throw new Error("هذه النسخة للقراءة فقط من bol");
   const res = await fetch(`${API}${path}`, {
+    signal: AbortSignal.timeout(20000),
     ...init,
     headers: {
       Authorization: `Bearer ${token}`,
@@ -60,7 +64,7 @@ async function call(token: string, path: string, init: RequestInit & { accept?: 
     },
   });
   const text = await res.text();
-  if (!res.ok) throw new Error(`bol.com ${path} failed [${res.status}]: ${text.slice(0, 300)}`);
+  if (!res.ok) throw new Error(`bol.com ${path} failed [${res.status}]`);
   return text;
 }
 

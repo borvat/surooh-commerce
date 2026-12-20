@@ -20,30 +20,7 @@ async function requireAdminForChannel(ctx: Ctx, channelId: string) {
     _org: ch.organization_id,
     _roles: ["owner", "admin"] as never,
   });
-  if (ok) return ch;
-  // First-run claim: an org with no owner/admin yet is claimed by the
-  // authenticated user connecting bol (owner-only from then on).
-  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  const { data: members } = await supabaseAdmin
-    .from("organization_members")
-    .select("role")
-    .eq("organization_id", ch.organization_id);
-  const { canManageBol } = await import("./bol-connect");
-  if (
-    !ctx.userId ||
-    !canManageBol(
-      (members ?? []).map((m) => m.role),
-      null,
-    )
-  )
-    throw new Error("Only the company owner can manage bol.com accounts");
-  const { error: claimErr } = await supabaseAdmin
-    .from("organization_members")
-    .upsert(
-      { organization_id: ch.organization_id, user_id: ctx.userId, role: "owner" as never },
-      { onConflict: "organization_id,user_id" },
-    );
-  if (claimErr) throw new Error(claimErr.message);
+  if (!ok) throw new Error("إدارة ربط المتجر تتطلب صلاحية المشرف");
   return ch;
 }
 
@@ -126,14 +103,7 @@ export const startBolImport = createServerFn({ method: "POST" })
   .inputValidator((d) => z.object({ channelId: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     await requireAdminForChannel(context, data.channelId);
-    const { startOfferExport } = await import("./bol.server");
-    try {
-      const token = await loadToken(data.channelId);
-      return { processId: await startOfferExport(token) };
-    } catch (e) {
-      await setChannelStatus(data.channelId, "error", msg(e));
-      throw e;
-    }
+    throw new Error("طلب تصدير جديد مقفل أثناء مرحلة القراءة فقط");
   });
 
 export const checkBolImport = createServerFn({ method: "POST" })
@@ -551,8 +521,7 @@ export const updateBolOffer = createServerFn({ method: "POST" })
 export const getBolWriteStatus = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async () => {
-    const { bolWritesEnabled } = await import("./bol.server");
-    return { writeEnabled: bolWritesEnabled() };
+    return { writeEnabled: false };
   });
 
 /**
@@ -597,6 +566,11 @@ export const runAutoSync = createServerFn({ method: "POST" })
   .handler(async ({ context }) => {
     const { data: orgId } = await context.supabase.rpc("current_org_id");
     if (!orgId) return { ran: 0, results: [] as { channelId: string; ok: boolean }[] };
+    const { data: allowed } = await context.supabase.rpc("has_org_role", {
+      _org: orgId,
+      _roles: ["admin"],
+    });
+    if (!allowed) return { ran: 0, results: [] };
     const { runDueAutoSyncs } = await import("./auto-sync.server");
     const results = await runDueAutoSyncs("auto", orgId as string);
     return { ran: results.length, results };

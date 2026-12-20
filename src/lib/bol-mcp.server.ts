@@ -5,7 +5,15 @@
 // network traffic. Credentials are the channel's own encrypted bol login,
 // decrypted server-side exactly like the rest of the platform.
 import { buildBolMcpRequest } from "./bol-mcp";
-import { bolOrderAmountCents } from "./bol-order-items";
+import {
+  bolOrderAmountCents,
+  groupOrderPages,
+  mergeOrderItems,
+  orderState,
+  type ListedOrder,
+  type OrderListStatus,
+  type BolOrderItem,
+} from "./bol-order-items";
 
 const API = "https://api.bol.com";
 const V10_JSON = "application/vnd.retailer.v10+json";
@@ -39,9 +47,10 @@ async function bolGate<T>(run: () => Promise<T>): Promise<T> {
   while (bolInFlight >= 2) await new Promise<void>((r) => bolWaiters.push(r));
   bolInFlight++;
   try {
-    const wait = bolLastStart + 200 - Date.now();
-    if (wait > 0) await sleep(wait);
-    bolLastStart = Date.now();
+    // Reserve the slot synchronously, before yielding to a second caller.
+    const start = Math.max(Date.now(), bolLastStart + 200);
+    bolLastStart = start;
+    if (start > Date.now()) await sleep(start - Date.now());
     return await run();
   } finally {
     bolInFlight--;
@@ -56,6 +65,7 @@ export async function callBolMcpTool<T = unknown>(
   tool: string,
   args: Record<string, unknown> = {},
   fetchFn: BolMcpFetch = fetch,
+  onLimited?: () => void,
 ): Promise<T> {
   const req = buildBolMcpRequest(tool, args);
   for (let attempt = 0; ; attempt++) {
@@ -82,9 +92,9 @@ export async function callBolMcpTool<T = unknown>(
         return text as T; // CSV/text tools (exports, labels, pick lists)
       }
     }
+    if (res.status === 429) onLimited?.();
     const retryable = res.status === 429 || res.status >= 500;
-    if (!retryable || attempt >= 2)
-      throw new Error(`bol MCP ${tool} failed [${res.status}]: ${text.slice(0, 300)}`);
+    if (!retryable || attempt >= 2) throw new Error(`bol MCP ${tool} failed [${res.status}]`);
     await sleep(retryAfterMs(res.headers?.get?.("retry-after") ?? null, attempt));
   }
 }
@@ -103,6 +113,8 @@ export type BolMcpPull = {
   records: BolMcpRecord[];
   inventory: Record<string, unknown>[];
   errors: string[];
+  successful: string[];
+  rateLimited: boolean;
 };
 
 const cents = (v: unknown): number | null =>
@@ -124,6 +136,7 @@ export async function pullBolMcpReadonly(
   knownOrderAmounts: Map<string, number> = new Map(),
   opts: {
     full?: boolean;
+    knownOpenIds?: Set<string>;
     /** Stored detail orderItems per order id. Without these, a sync
      * that skips detail (amount already known) upserted the LIST
      * payload over the stored DETAIL raw, erasing unitPrice/title —
@@ -146,8 +159,12 @@ export async function pullBolMcpReadonly(
   const inventory: Record<string, unknown>[] = [];
   const errors: string[] = [];
   let retailer: Record<string, unknown> | null = null;
+  let rateLimited = false;
+  const successful: string[] = [];
   const call = <T>(tool: string, args?: Record<string, unknown>) =>
-    callBolMcpTool<T>(token, tool, args, fetchFn);
+    callBolMcpTool<T>(token, tool, args, fetchFn, () => {
+      rateLimited = true;
+    });
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const rows = (v: any, key: string): any[] => (Array.isArray(v?.[key]) ? v[key] : []);
 
@@ -161,96 +178,96 @@ export async function pullBolMcpReadonly(
     [
       "orders",
       async () => {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const listed: { o: any; status: string }[] = [];
-        // CANCELLED too (recent pages): an order cancelled after we
-        // stored it OPEN otherwise stayed open/sold forever at home.
-        for (const status of ["OPEN", "SHIPPED", "CANCELLED"]) {
-          // No page cap cutting open orders off: page until bol
-          // returns a short page (safety bound only).
-          const maxPage = status === "CANCELLED" ? (full ? 20 : 3) : 200;
-          for (let page = 1; page <= maxPage; page++) {
-            // fulfilment-method defaults to FBR on bol: without ALL,
-            // FBB open orders never arrive (Sam: seller dashboard 122
-            // open vs platform 121, 2026-12-20).
-            const j = await call("list_orders", { page, status, fulfilmentMethod: "ALL" });
-            const orders = rows(j, "orders");
-            for (const o of orders) if (o.orderId) listed.push({ o, status });
-            if (orders.length < 50) break;
+        const listed: { order: ListedOrder; status: OrderListStatus }[] = [];
+        const open = new Set<string>();
+        let openComplete = false;
+        // CANCELLED is not a v10 listing status. Read cancellations on
+        // ALL and inspect line quantities, including mixed-status orders.
+        for (const status of ["OPEN", "SHIPPED", "ALL"] as const) {
+          try {
+            const visited = new Set<string>();
+            for (let page = 1; ; page++) {
+              const result = await call<{ orders?: ListedOrder[] }>("list_orders", {
+                page,
+                status,
+                fulfilmentMethod: "ALL",
+              });
+              if (!Array.isArray(result?.orders)) throw new Error("Missing orders array");
+              const orders = result.orders;
+              const signature = JSON.stringify(orders.map((o) => o.orderId));
+              if (visited.has(signature)) throw new Error("Repeated page");
+              visited.add(signature);
+              for (const order of orders)
+                if (order.orderId) {
+                  listed.push({ order, status });
+                  if (status === "OPEN") open.add(String(order.orderId));
+                }
+              if (orders.length < 50) break;
+            }
+            if (status === "OPEN") openComplete = true;
+          } catch (error) {
+            errors.push(
+              `orders ${status}: ${error instanceof Error ? error.message : String(error)}`,
+            );
           }
         }
-        // One entry per order: during OPEN->SHIPPED/CANCELLED
-        // transition bol can list it under both; two records with
-        // the same conflict key in one upsert chunk error out
-        // ("cannot affect row a second time") and lose the chunk.
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const byOrder = new Map<string, { o: any; status: string }>();
-        for (const e of listed) {
-          const id = String(e.o.orderId);
-          const cur = byOrder.get(id);
-          if (!cur || cur.status === "OPEN") byOrder.set(id, e);
-        }
-        const unique = [...byOrder.values()];
-        unique.sort((a, b) =>
-          String(b.o.orderPlacedDateTime ?? "").localeCompare(
-            String(a.o.orderPlacedDateTime ?? ""),
-          ),
+        const unique = groupOrderPages(listed);
+        const seen = new Set(unique.map((o) => o.orderId));
+        // An order can age out of the list. Only a fresh detail may
+        // close it. Absence, timeouts and failed pages never cancel it.
+        const missing = openComplete
+          ? [...(opts.knownOpenIds ?? [])].filter((id) => !seen.has(id))
+          : [];
+        const known = (id: string) => (opts.knownOrderItems?.get(id) ?? []) as BolOrderItem[];
+        const need = unique.filter(
+          (o) =>
+            bolOrderAmountCents(mergeOrderItems(known(o.orderId), o.orderItems ?? [], false)) ==
+            null,
         );
-        // List items carry no unitPrice/title; detail does. Newest first.
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const detailed = new Map<string, any>();
-        // Detail only for orders with no priced items anywhere:
-        // unknown amount, or stored raw already erased to the bare
-        // list payload by the pre-fix sync (amount known, items
-        // unpriced — best-seller values stay lost until refetched,
-        // newest first so today's orders recover first). Refetching
-        // every detail every minute made runs outlast their interval.
-        const need = unique
-          .filter(({ o }) => {
-            if (bolOrderAmountCents(o.orderItems) != null) return false;
-            const id = String(o.orderId);
-            if (!knownOrderAmounts.has(id)) return true;
-            const known = opts.knownOrderItems?.get(id) as
-              Parameters<typeof bolOrderAmountCents>[0] | undefined;
-            return bolOrderAmountCents(known) == null;
-          })
-          .slice(0, 50);
-        for (let i = 0; i < need.length; i += 2) {
+        const detailIds = [
+          ...missing.slice(0, 10),
+          ...need.map((o) => o.orderId),
+          ...missing.slice(10),
+        ].slice(0, 50);
+        const detailed = new Map<string, ListedOrder>();
+        for (let i = 0; i < detailIds.length; i += 2) {
           await Promise.all(
-            need.slice(i, i + 2).map(async ({ o }) => {
+            detailIds.slice(i, i + 2).map(async (id) => {
               try {
-                detailed.set(
-                  String(o.orderId),
-                  await call("get_order", { orderId: String(o.orderId) }),
-                );
+                const order = await call<ListedOrder>("get_order", { orderId: id });
+                if (!order?.orderItems?.length || String(order.orderId) !== id)
+                  throw new Error("Invalid order detail");
+                detailed.set(id, order);
+                if (!seen.has(id)) unique.push(order);
               } catch (e) {
-                errors.push(
-                  `get_order ${o.orderId}: ${e instanceof Error ? e.message : String(e)}`,
-                );
+                errors.push(`get_order: ${e instanceof Error ? e.message : String(e)}`);
               }
             }),
           );
         }
-        for (const { o, status } of unique) {
-          const detail = detailed.get(String(o.orderId));
-          // Preserve stored detail items when this run skipped the
-          // detail fetch: upserting the bare list payload erased
-          // unitPrice/title from raw and best-sellers lost values.
-          const knownItems = opts.knownOrderItems?.get(String(o.orderId));
-          const raw = detail?.orderItems?.length
-            ? { ...o, ...detail }
-            : knownItems?.length && bolOrderAmountCents(o.orderItems) == null
-              ? { ...o, orderItems: knownItems }
-              : o;
+        for (const o of unique) {
+          const id = o.orderId;
+          const detail = detailed.get(id);
+          // Fresh detail wins. Keep historical unit prices/title only for
+          // matching lines; cancelled and shipped quantities stay current.
+          let items = mergeOrderItems(known(id), o.orderItems ?? [], false);
+          if (detail) items = mergeOrderItems(items, detail.orderItems ?? [], false);
+          if (!items.length) {
+            errors.push("orders: missing line details");
+            continue;
+          }
+          if (!openComplete && opts.knownOpenIds?.has(id) && !detail && !open.has(id)) continue;
+          const raw = { ...o, ...detail, orderItems: items };
+          const amount = bolOrderAmountCents(items);
+          const status = orderState(items);
           records.push({
             kind: "order",
-            externalId: String(o.orderId),
+            externalId: id,
             status,
             amountCents:
-              bolOrderAmountCents(raw.orderItems) ??
-              knownOrderAmounts.get(String(o.orderId)) ??
-              null,
-            occurredAt: raw.orderPlacedDateTime ?? o.orderPlacedDateTime ?? null,
+              amount ??
+              (items.some((i) => i.quantityCancelled) ? null : (knownOrderAmounts.get(id) ?? null)),
+            occurredAt: raw.orderPlacedDateTime ?? raw.dateTimeOrderPlaced ?? null,
             raw,
           });
         }
@@ -355,13 +372,16 @@ export async function pullBolMcpReadonly(
   // Sequential, orders first: parallel sources burst past bol's rate
   // limit (429 live). Each source still independent — a failure is
   // reported and the rest still pull, records already stored stay.
+  sources.unshift(...sources.splice(1, 1));
   for (const [name, run] of sources) {
     if (name in want && !want[name as keyof typeof want]) continue;
     try {
+      const count = errors.length;
       await run();
+      if (count === errors.length) successful.push(name);
     } catch (e) {
       errors.push(`${name}: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
-  return { retailer, records, inventory, errors };
+  return { retailer, records, inventory, errors, successful, rateLimited };
 }

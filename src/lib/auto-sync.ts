@@ -68,6 +68,11 @@ export function syncStatusLabel(c: SyncChannelState, now: Date = new Date()): st
       ? `جارٍ المزامنة الآن (بدأت ${ago(started.toISOString(), now)})`
       : "جارٍ المزامنة الآن…";
   }
+  if (c.sync_status === "partial")
+    return (
+      "مزامنة جزئية" +
+      (c.last_auto_sync_at ? "، آخر نجاح كامل " + ago(c.last_auto_sync_at, now) : "")
+    );
   if (c.sync_status === "error")
     return `آخر مزامنة فشلت${c.sync_failures ? ` (${c.sync_failures} محاولات)` : ""} — ستُعاد تلقائياً`;
   const last = c.last_auto_sync_at ? `، آخر نجاح ${ago(c.last_auto_sync_at, now)}` : "";

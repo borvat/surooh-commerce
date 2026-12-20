@@ -60,9 +60,17 @@ export default {
       try {
         const { runDueAutoSyncs } = await import("./lib/auto-sync.server");
         const results = await runDueAutoSyncs("cron");
-        return new Response(JSON.stringify({ ok: true, ran: results.length, results }), {
-          headers: { "content-type": "application/json" },
-        });
+        return new Response(
+          JSON.stringify({
+            ok: results.every((r) => r.ok),
+            ran: results.filter((r) => !r.skipped).length,
+            results,
+          }),
+          {
+            status: results.some((r) => !r.ok) ? 502 : 200,
+            headers: { "content-type": "application/json" },
+          },
+        );
       } catch (e) {
         return new Response(
           JSON.stringify({ ok: false, error: e instanceof Error ? e.message : String(e) }),

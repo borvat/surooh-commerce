@@ -2,10 +2,10 @@
 // retailer identity -> offers/stock export -> open orders -> status/log.
 // Used by the in-app scheduler, the manual fallback button, and the
 // /api/cron/bol-sync endpoint (external scheduler, SYNC_CRON_SECRET).
-import { isSyncDue, nextSyncAfterFailure, nextSyncAfterSuccess } from "./auto-sync";
+import { unshipped, isFbb, type BolOrderItem } from "./bol-order-items";
+import { isSyncDue } from "./auto-sync";
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export type SyncRunResult = {
   channelId: string;
@@ -50,43 +50,20 @@ export async function syncChannelNow(
     sync_failures?: number;
     sync_interval_minutes?: number;
   };
-  const now = new Date();
-  if (
-    chan.sync_status === "running" &&
-    chan.sync_locked_until &&
-    new Date(chan.sync_locked_until) > now
-  )
-    return { channelId, ok: true, skipped: "already running" };
-
-  // A previous run still marked running past its lock is dead, say so.
-  await supabaseAdmin
-    .from("channel_sync_runs" as never)
-    .update({
-      status: "error",
-      message: "توقفت قبل الاكتمال (انتهى قفلها) — أُعيدت المزامنة",
-      finished_at: now.toISOString(),
-    } as never)
-    .eq("channel_id", channelId)
-    .eq("status", "running")
-    .lt("started_at", new Date(now.getTime() - 10 * 60_000).toISOString());
-  const { data: run } = await supabaseAdmin
-    .from("channel_sync_runs" as never)
-    .insert({
-      organization_id: ch.organization_id,
-      channel_id: channelId,
-      trigger,
-      status: "running",
-    } as never)
-    .select("id")
-    .single();
-  await supabaseAdmin
-    .from("sales_channels")
-    .update({
-      sync_status: "running",
-      sync_locked_until: new Date(now.getTime() + 10 * 60_000).toISOString(),
-    } as never)
-    .eq("id", channelId);
-
+  const started = Date.now();
+  const { data: run, error: lockError } = await supabaseAdmin.rpc(
+    "claim_channel_sync" as never,
+    { _channel_id: channelId, _trigger: trigger } as never,
+  );
+  if (lockError) return { channelId, ok: false, error: lockError.message };
+  if (!run) return { channelId, ok: true, skipped: "already running or not due" };
+  const finish = async (result: Record<string, unknown>) => {
+    const { error } = await supabaseAdmin.rpc(
+      "finish_channel_sync" as never,
+      { _channel_id: channelId, _run_id: run, _result: result } as never,
+    );
+    if (error) throw new Error(error.message);
+  };
   try {
     // Internal bol MCP (76 tools, inside this project — no external repo
     // or hosted gateway). Read-only during the build phase: write tools
@@ -94,22 +71,29 @@ export async function syncChannelNow(
     // sync can never write to bol. Sam 2026-12-20.
     const { pullBolMcpReadonly, callBolMcpTool } = await import("./bol-mcp.server");
     const token = await loadToken(channelId);
-    const { data: knownOrders } = await supabaseAdmin
-      .from("bol_readonly_records" as never)
-      .select("external_id, amount_cents, raw")
-      .eq("channel_id", channelId)
-      .eq("kind", "order")
-      .not("amount_cents", "is", null)
-      .order("occurred_at", { ascending: false, nullsFirst: false })
-      .limit(1000);
     type KnownOrder = {
       external_id: string;
-      amount_cents: number;
-      raw?: { orderItems?: unknown[] } | null;
+      status: string;
+      amount_cents: number | null;
+      raw?: { orderItems?: BolOrderItem[] } | null;
     };
-    const knownRows = (knownOrders ?? []) as KnownOrder[];
+    const knownRows: KnownOrder[] = [];
+    for (let start = 0; ; start += 500) {
+      const { data, error } = await supabaseAdmin
+        .from("bol_readonly_records" as never)
+        .select("external_id,status,amount_cents,raw")
+        .eq("channel_id", channelId)
+        .eq("kind", "order")
+        .order("external_id")
+        .range(start, start + 499);
+      if (error) throw new Error(error.message);
+      knownRows.push(...((data ?? []) as KnownOrder[]));
+      if ((data ?? []).length < 500) break;
+    }
     const knownOrderAmounts = new Map<string, number>(
-      knownRows.map((r) => [r.external_id, r.amount_cents]),
+      knownRows.flatMap((r) =>
+        r.amount_cents != null ? [[r.external_id, r.amount_cents] as const] : [],
+      ),
     );
     // Stored detail items, so a sync skipping detail fetch never
     // overwrites priced raw with the bare list payload (best-sellers
@@ -122,16 +106,18 @@ export async function syncChannelNow(
     const pull = await pullBolMcpReadonly(token, fetch, knownOrderAmounts, {
       full: trigger !== "auto" && trigger !== "cron",
       knownOrderItems,
+      knownOpenIds: new Set(knownRows.filter((r) => r.status === "OPEN").map((r) => r.external_id)),
     });
     const readonlyErrors = [...pull.errors];
 
     // Shop identity (name/rating) via get_retailer_information.
     const info = pull.retailer as { displayName?: string } | null;
     if (info) {
-      await supabaseAdmin.rpc("set_channel_retailer", {
+      const { error: retailerError } = await supabaseAdmin.rpc("set_channel_retailer", {
         _channel_id: channelId,
         _info: info as never,
       });
+      if (retailerError) readonlyErrors.push("retailer: " + retailerError.message);
       if (!chan.store_name && info.displayName)
         await supabaseAdmin
           .from("sales_channels")
@@ -176,18 +162,20 @@ export async function syncChannelNow(
       .filter((r) => r.kind === "order" && r.status === "OPEN")
       .flatMap((r) => {
         const items = (r.raw as { orderItems?: Record<string, unknown>[] }).orderItems ?? [];
-        return items.map((i) => ({
-          organization_id: ch.organization_id,
-          seller_account: seller,
-          bol_order_id: r.externalId,
-          ean:
-            (i["product"] as { ean?: string } | undefined)?.ean ??
-            (i["ean"] as string | undefined) ??
-            null,
-          quantity: Math.max(1, Math.trunc(Number(i["quantity"] ?? 1))),
-          status: "review" as const,
-          reason: `bol-mcp ${r.occurredAt ?? ""}`.trim(),
-        }));
+        return items
+          .filter((i) => !isFbb(i) && unshipped(i) > 0)
+          .map((i) => ({
+            organization_id: ch.organization_id,
+            seller_account: seller,
+            bol_order_id: r.externalId,
+            ean:
+              (i["product"] as { ean?: string } | undefined)?.ean ??
+              (i["ean"] as string | undefined) ??
+              null,
+            quantity: unshipped(i),
+            status: "review" as const,
+            reason: `bol-mcp ${r.occurredAt ?? ""}`.trim(),
+          }));
       })
       .filter((l) => l.ean);
     for (let ci = 0; ci < orderLines.length; ci += 100) {
@@ -198,7 +186,7 @@ export async function syncChannelNow(
           ignoreDuplicates: true,
         })
         .select("id");
-      if (error) readonlyErrors.push(`bol_order_imports: ${error.message}`);
+      if (error) readonlyErrors.push(`orders: bol_order_imports: ${error.message}`);
       ordersImported += inserted?.length ?? 0;
     }
 
@@ -234,7 +222,7 @@ export async function syncChannelNow(
     let listings: ListingRow[] = [];
     // bol already rate-limited this run: do not pile the offer/photo
     // phase on top; next minute retries with a clean budget.
-    const rateLimited = readonlyErrors.some((e) => e.includes("[429]"));
+    const rateLimited = pull.rateLimited || readonlyErrors.some((e) => e.includes("[429]"));
     if (rateLimited) readonlyErrors.push("offers phase skipped: bol 429 this run");
     if (!rateLimited && noPhotoIds.length) {
       const { data } = await supabaseAdmin
@@ -301,6 +289,7 @@ export async function syncChannelNow(
       };
       const payload: Record<string, unknown>[] = [];
       for (let i = 0; i < listings.length; i += 2) {
+        if (Date.now() - started > 48000 || readonlyErrors.some((e) => e.includes("[429]"))) break;
         await Promise.all(
           listings.slice(i, i + 2).map(async (l) => {
             const offerId = l.external_offer_id!;
@@ -351,66 +340,44 @@ export async function syncChannelNow(
       }
     }
 
-    const finished = new Date();
-    await supabaseAdmin
-      .from("sales_channels")
-      .update({
-        status: "connected",
-        sync_status: "success",
-        sync_error: null,
-        sync_failures: 0,
-        sync_locked_until: null,
-        last_auto_sync_at: finished.toISOString(),
-        last_sync_at: finished.toISOString(),
-        last_order_sync_at: finished.toISOString(),
-        ...(offersImported > 0 ? { last_product_sync_at: finished.toISOString() } : {}),
-        last_sync_message: readonlyErrors.length ? readonlyErrors.join(" | ").slice(0, 500) : null,
-        next_sync_at: nextSyncAfterSuccess(chan, finished).toISOString(),
-      } as never)
-      .eq("id", channelId);
-    if (run)
-      await supabaseAdmin
-        .from("channel_sync_runs" as never)
-        .update({
-          status: "success",
-          offers_imported: offersImported,
-          orders_imported: ordersImported,
-          finished_at: finished.toISOString(),
-        } as never)
-        .eq("id", (run as { id: string }).id);
+    const successful = pull.successful.filter(
+      (name) =>
+        !readonlyErrors.some(
+          (error) => error.startsWith(name) || error.startsWith("bol_readonly_records"),
+        ),
+    );
+    if (
+      offersImported > 0 &&
+      !readonlyErrors.some((e) => /get_offer|apply_bol_enrichment|offers:/.test(e))
+    )
+      successful.push("offers");
+    const partial = readonlyErrors.length > 0;
+    const message = partial ? readonlyErrors.join(" | ").slice(0, 500) : null;
+    await finish({
+      state: partial ? "partial" : "success",
+      message,
+      orders: ordersImported,
+      offers: offersImported,
+      successful,
+    });
     return {
       channelId,
-      ok: true,
+      ok: !partial,
       offersImported,
       imagesImported,
       ordersImported,
       readonlyImported,
       readonlyErrors,
+      ...(message ? { error: message } : {}),
     };
   } catch (e) {
-    const failures = (chan.sync_failures ?? 0) + 1;
-    const finished = new Date();
-    await supabaseAdmin
-      .from("sales_channels")
-      .update({
-        sync_status: "error",
-        sync_error: msg(e).slice(0, 500),
-        sync_failures: failures,
-        sync_locked_until: null,
-        last_sync_message: msg(e).slice(0, 500),
-        next_sync_at: nextSyncAfterFailure(failures, finished).toISOString(),
-      } as never)
-      .eq("id", channelId);
-    if (run)
-      await supabaseAdmin
-        .from("channel_sync_runs" as never)
-        .update({
-          status: "error",
-          message: msg(e).slice(0, 500),
-          finished_at: finished.toISOString(),
-        } as never)
-        .eq("id", (run as { id: string }).id);
-    return { channelId, ok: false, error: msg(e) };
+    const message = msg(e).slice(0, 500);
+    try {
+      await finish({ state: "error", message, successful: [] });
+    } catch {
+      return { channelId, ok: false, error: message + " — تعذّر تسجيل نتيجة المزامنة" };
+    }
+    return { channelId, ok: false, error: message };
   }
 }
 
@@ -427,7 +394,8 @@ export async function runDueAutoSyncs(
     .eq("status", "connected")
     .eq("auto_sync_enabled" as never, true);
   if (orgId) q = q.eq("organization_id", orgId);
-  const { data: channels } = await q;
+  const { data: channels, error } = await q;
+  if (error) throw new Error(error.message);
   const due = (channels ?? []).filter((c) => isSyncDue(c));
   const results: SyncRunResult[] = [];
   for (const c of due) results.push(await syncChannelNow(c.id, trigger));

@@ -25,6 +25,7 @@ const NAV = [
   { to: "/bundles", label: "البندلات / Sets", Icon: Layers },
   { to: "/components", label: "المخزون", Icon: Boxes },
   { to: "/orders", label: "الطلبات", Icon: ShoppingCart },
+  { to: "/order-flow", label: "سير الطلبات والباكبون", Icon: Truck },
   { to: "/channels", label: "حسابات bol", Icon: Store },
   { to: "/warehouse", label: "Magazijn", Icon: Warehouse },
   { to: "/mother-stock", label: "Moedervoorraad", Icon: Boxes },

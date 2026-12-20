@@ -164,8 +164,10 @@ export function periodStart(period: SalesPeriod, now = new Date()): Date {
   if (period === "today") d.setHours(0, 0, 0, 0);
   else if (period === "week") d.setDate(d.getDate() - 7);
   else if (period === "month30") d.setDate(d.getDate() - 30);
-  else if (period === "year") (d.setMonth(0, 1), d.setHours(0, 0, 0, 0));
-  else d.setDate(d.getDate() - 360);
+  else if (period === "year") {
+    d.setMonth(0, 1);
+    d.setHours(0, 0, 0, 0);
+  } else d.setDate(d.getDate() - 360);
   return d;
 }
 

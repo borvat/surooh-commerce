@@ -1,3 +1,4 @@
+import { retailCustomerName } from "./bol-order-items";
 import { deliveredEvent } from "./bol-records";
 import type { Line, RecordRow, Sale } from "./commerce";
 import { groupBy } from "./commerce";
@@ -107,7 +108,8 @@ export function attachShipping(orders: Sale[], shipments: RecordRow[]) {
     const tracking = linked.find((s) => s.tracking)?.tracking ?? o.workflow?.tracking_code;
     const delivered =
       linked.length > 0 && linked.every((s) => s.delivered) && o.stage === "shipped";
-    return { ...o, tracking, linked, stage: delivered ? "delivered" : o.stage };
+    const customer = o.workflow?.customer_name ?? retailCustomerName(o.record?.raw);
+    return { ...o, customer, tracking, linked, stage: delivered ? "delivered" : o.stage };
   });
 }
 export type ShipmentOrder = ReturnType<typeof attachShipping>[number];
@@ -158,7 +160,8 @@ export function orderFilter(
           o.ref,
           o.store,
           o.tracking,
-          o.workflow?.customer_name,
+          o.customer,
+          ...o.linked.map((s) => s.tracking),
           ...o.lines.flatMap((l) => [
             l.title,
             l.code,

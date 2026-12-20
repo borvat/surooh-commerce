@@ -137,7 +137,22 @@ export function normalizeReturn(r: SourceRow) {
     status: asText(r["handledResult"]) ?? (done ? "handled" : "open"),
     amountCents: null,
     occurredAt: sourceDate(r["registrationDateTime"]),
-    raw: r,
+    raw: {
+      returnId: r["returnId"] ?? r["id"],
+      orderId: r["orderId"],
+      registrationDateTime: r["registrationDateTime"],
+      fulfilmentMethod: r["fulfilmentMethod"],
+      returnItems: items.map((item) => {
+        const out = { ...item };
+        delete out["customerDetails"];
+        if (out["returnReason"] && typeof out["returnReason"] === "object") {
+          const reason = { ...objectRow(out["returnReason"]) };
+          delete reason["customerComments"];
+          out["returnReason"] = reason;
+        }
+        return out;
+      }),
+    },
   };
 }
 export async function collectSourcePages(

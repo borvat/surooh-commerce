@@ -126,7 +126,7 @@ function OrderDetails({
             تاريخ الطلب<b>{localDate(order.at, true)}</b>
           </span>
           <span>
-            العميل<b>{o?.customer_name ?? "—"}</b>
+            العميل<b>{order.customer ?? "—"}</b>
           </span>
           <span>
             التغليف<b>{packageTypes[o?.package_type ?? ""] ?? "غير محدد"}</b>

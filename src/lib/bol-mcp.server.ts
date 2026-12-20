@@ -10,6 +10,7 @@ import {
   groupOrderPages,
   mergeOrderItems,
   orderState,
+  orderObservation,
   type ListedOrder,
   type OrderListStatus,
   type BolOrderItem,
@@ -294,7 +295,7 @@ export async function pullBolMcpReadonly(
             continue;
           }
           if (!openComplete && opts.knownOpenIds?.has(id) && !detail && !open.has(id)) continue;
-          const raw = { ...opts.knownHeaders?.get(id), ...o, ...detail, orderItems: items };
+          const raw = orderObservation(opts.knownHeaders?.get(id), o, detail, items);
           const amount = bolOrderAmountCents(items);
           if (amount == null && !errors.some((e) => e.startsWith("orders: ")))
             errors.push("orders: مبالغ بعض البنود غير مثبتة");
@@ -306,7 +307,7 @@ export async function pullBolMcpReadonly(
             amountCents:
               amount ??
               (items.some((i) => i.quantityCancelled) ? null : (knownOrderAmounts.get(id) ?? null)),
-            occurredAt: raw.orderPlacedDateTime ?? raw.dateTimeOrderPlaced ?? null,
+            occurredAt: raw.orderPlacedDateTime,
             raw,
           });
         }

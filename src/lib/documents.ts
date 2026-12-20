@@ -2,6 +2,7 @@
 // decimal numbers readable without inserting untrusted strings into HTML.
 import { PDFDocument, PageSizes } from "pdf-lib";
 import JsBarcode from "jsbarcode";
+import { retailCustomerName } from "./bol-order-items";
 import { packRows, packageTypes } from "./order-view";
 import { pendingPackingLines, type ShippingGroup } from "./shipping-print";
 import type { Line, Sale } from "./commerce";
@@ -160,7 +161,15 @@ async function addPackingPages(
     );
     sheet.text(`طلب ${order.ref}`, 1165, 215, 44, 700, ink, 548);
     sheet.text(order.store, 1165, 271, 30, 500, slate, 560);
-    sheet.text(order.workflow?.customer_name ?? "تجهيز المستودع", 1165, 325, 32, 500, ink, 570);
+    sheet.text(
+      order.workflow?.customer_name ?? retailCustomerName(order.record?.raw) ?? "تجهيز المستودع",
+      1165,
+      325,
+      32,
+      500,
+      ink,
+      570,
+    );
     sheet.barcode(/^[A-Za-z0-9._-]{1,28}$/.test(order.ref) ? order.ref : orderId);
     sheet.box(64, 389, 1112, 2, "#acbdd7");
     sheet.text("قائمة التجهيز", 1165, 480, 49, 700);

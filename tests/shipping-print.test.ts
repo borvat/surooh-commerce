@@ -75,3 +75,46 @@ test("Shipment list keeps quantities by item id without persisting address detai
   expect(entry.raw).not.toHaveProperty("shipmentDetails");
   expect(entry.raw).not.toHaveProperty("billingDetails");
 });
+
+import { orderObservation } from "../src/lib/bol-order-items";
+import { orderFilter } from "../src/lib/order-view";
+import { normalizeReturn } from "../src/lib/bol-records";
+test("Order search uses the buyer label and every parcel without retaining contact details", () => {
+  const row = { orderId: "REF" };
+  const detail = {
+    ...row,
+    shipmentDetails: {
+      firstName: "  اسم  ",
+      surname: "اختبار",
+      city: "City",
+      email: "sample@example.test",
+    },
+    billingDetails: { company: "Test Co" },
+  };
+  const lean = orderObservation({}, row, detail, []);
+  expect(lean.customerName).toBe("اسم اختبار");
+  expect(lean).not.toHaveProperty("shipmentDetails");
+  expect(lean).not.toHaveProperty("billingDetails");
+  const raw = orderObservation(lean, row, undefined, []);
+  const orders = attachShipping(
+    [{ ...order, record: { ...order.record!, raw } }],
+    ["TR1", "TR2"].map((n) => ({
+      ...shipment(n),
+      raw: { order: { orderId: "REF" }, transport: { trackAndTrace: n } },
+    })),
+  );
+  expect(orderFilter(orders, { query: "اسم اختبار" })).toHaveLength(1);
+  expect(orderFilter(orders, { query: "TR2" })).toHaveLength(1);
+  expect(orderFilter(orders, { query: "sample@example.test" })).toHaveLength(0);
+  const ret = normalizeReturn({
+    returnId: "1",
+    returnItems: [
+      {
+        rmaId: "a",
+        returnReason: { mainReason: "size", customerComments: "free" },
+        customerDetails: { email: "lab@example.test" },
+      },
+    ],
+  });
+  expect(ret.raw.returnItems[0]).toEqual({ rmaId: "a", returnReason: { mainReason: "size" } });
+});

@@ -162,3 +162,42 @@ export function lineCommissionCents(item: BolOrderItem, unit: number | null | un
     return Math.round(item.commission * 100);
   return unit == null ? null : unit * n;
 }
+
+// Preserve only the customer label needed by the authenticated order search.
+// Detail responses can contain shipping and billing addresses and contact data.
+export function retailCustomerName(value: unknown): string | null {
+  if (!value || typeof value !== "object") return null;
+  const raw = value as Record<string, unknown>;
+  const text = (v: unknown) => (typeof v === "string" ? v.trim().replace(/\s+/g, " ") : "");
+  for (const key of ["shipmentDetails", "billingDetails"]) {
+    const detail = raw[key];
+    if (!detail || typeof detail !== "object") continue;
+    const person = detail as Record<string, unknown>;
+    const label =
+      [text(person["firstName"]), text(person["surname"])].filter(Boolean).join(" ") ||
+      text(person["company"]);
+    if (label) return label.slice(0, 180);
+  }
+  return text(raw["customerName"]).slice(0, 180) || null;
+}
+export function orderObservation(
+  prior: Record<string, unknown> | undefined,
+  row: ListedOrder,
+  detail: ListedOrder | undefined,
+  items: BolOrderItem[],
+) {
+  const at =
+    detail?.orderPlacedDateTime ??
+    detail?.dateTimeOrderPlaced ??
+    row.orderPlacedDateTime ??
+    row.dateTimeOrderPlaced ??
+    prior?.["orderPlacedDateTime"] ??
+    prior?.["dateTimeOrderPlaced"];
+  return {
+    orderId: String(row.orderId),
+    orderPlacedDateTime: typeof at === "string" ? at : null,
+    customerName:
+      retailCustomerName(detail) ?? retailCustomerName(row) ?? retailCustomerName(prior),
+    orderItems: items,
+  };
+}

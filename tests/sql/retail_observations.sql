@@ -29,7 +29,14 @@ begin
  perform finish_channel_sync(ch,rid,'{"state":"partial","message":"invoices: timed out","orders":4,"offers":1,"successful":["orders","offers","inventory"]}');
  assert (select last_order_sync_at is not null and last_auto_sync_at is null and sync_status='partial'
     and sync_sources?'inventory' and not sync_sources?'invoices' from sales_channels where id=ch);
+ assert (select c.next_sync_at=date_trunc('minute',s.started_at)+interval '1 minute'
+   from sales_channels c join channel_sync_runs s on c.id=s.channel_id where s.id=rid);
+ -- Simulate one second before and one second after the next cron slot.
+ update sales_channels set next_sync_at=clock_timestamp()+interval '1 second' where id=ch;
  assert claim_channel_sync(ch,'cron') is null;
+ update sales_channels set next_sync_at=clock_timestamp()-interval '1 second' where id=ch;
+ assert claim_channel_sync(ch,'cron') is not null;
+ assert claim_channel_sync(ch,'auto') is null;
  blocked:=false;
  begin perform apply_retail_observations(ch,rid,'inventory','[]'); exception when others then blocked:=true; end;
  assert blocked;

@@ -17,7 +17,7 @@ begin
   if _trigger not in ('manual','connect','auto','cron') then raise exception 'Unknown trigger'; end if;
   select * into c from public.sales_channels where id=_channel_id and provider='bol' and not is_demo for update;
   if not found or (c.sync_status='running' and c.sync_locked_until > ts) then return null; end if;
-  if _trigger in ('auto','cron') and (not c.auto_sync_enabled or c.status <> 'connected' or c.next_sync_at>ts+interval '2 seconds') then return null; end if;
+  if _trigger in ('auto','cron') and (not c.auto_sync_enabled or c.status <> 'connected' or c.next_sync_at>ts) then return null; end if;
   update public.channel_sync_runs set finished_at=ts,status='error',message='انتهت مهلة المزامنة'
     where channel_id=c.id and status='running';
   insert into public.channel_sync_runs(organization_id,channel_id,trigger,started_at)
@@ -41,6 +41,8 @@ begin
   update public.channel_sync_runs set
     status=state,message=note,finished_at=ts,orders_imported=(_result->>'orders')::int,offers_imported=(_result->>'offers')::int
     where id=r.id;
+  -- The scheduler wakes once per clock minute. Adding 60s to a
+  -- 15s job's completion otherwise costs an entire additional tick.
   update public.sales_channels set
     sync_status=state,sync_error=note,sync_locked_until=null,sync_run_id=null,
     sync_sources=c.sync_sources||successes,
@@ -51,7 +53,7 @@ begin
     last_product_sync_at=case when successes ? 'offers' then ts else c.last_product_sync_at end,
     last_sync_message=note,
     next_sync_at=case when state='error' then ts + make_interval(mins=>least(120,5*(2^least(c.sync_failures,5))::int))
-      else r.started_at + make_interval(mins=>c.sync_interval_minutes) end
+      else date_trunc('minute',r.started_at) + make_interval(mins=>c.sync_interval_minutes) end
     where id=c.id;
 end $$;
 

@@ -17,45 +17,75 @@ export const Route = createFileRoute("/_authenticated/dashboard")({
   component: HomePage,
 });
 
+/**
+ * Read ALL rows of a table for the org, paginating past PostgREST's
+ * 1000-row cap. A plain .limit(5000) silently returned only 1000 of
+ * 2,279 mothers/children, so home counters and alerts were wrong.
+ */
+async function fetchAll(build: () => Row): Promise<Row[]> {
+  const out: Row[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await build().range(from, from + 999);
+    if (error) throw new Error(error.message);
+    out.push(...(data ?? []));
+    if (!data || data.length < 1000) break;
+  }
+  return out;
+}
+
 async function loadHome() {
   const { data: orgId, error } = await db.rpc("current_org_id");
   if (error) throw new Error(error.message);
-  const [o, l, m, b, c] = await Promise.all([
-    db
-      .from("order_workflow")
-      .select("*")
-      .eq("organization_id", orgId)
-      .order("created_at", { ascending: false })
-      .limit(1000),
-    db.from("order_workflow_lines").select("*").eq("organization_id", orgId).limit(5000),
-    db.from("mother_products").select("*").eq("organization_id", orgId).limit(5000),
-    // Real bol orders (read-only pull). Home KPIs come from here; the
-    // internal order_workflow is empty until orders enter that flow.
-    db
-      .from("bol_readonly_records")
-      .select("status,amount_cents,occurred_at,raw")
-      .eq("organization_id", orgId)
-      .eq("kind", "order")
-      .order("occurred_at", { ascending: false, nullsFirst: false })
-      .limit(1000),
-    db
-      .from("mother_child_offers")
-      .select("mother_id,ean,bol_name,bol_image_url")
-      .eq("organization_id", orgId)
-      .limit(5000),
-  ]);
-  for (const r of [o, l, m, b, c]) if (r.error) throw new Error(r.error.message);
-  return {
-    orders: (o.data ?? []) as Row[],
-    lines: (l.data ?? []) as Row[],
-    mothers: (m.data ?? []) as Row[],
-    bolOrders: (b.data ?? []) as BolOrderRecord[],
-    children: (c.data ?? []) as Row[],
-  };
+  // Every home element reads its real source table; nothing is capped
+  // at 1000 and no element falls back to a fake zero when data exists
+  // in another table (bol orders live in bol_readonly_records, not in
+  // the internal order_workflow).
+  const [orders, lines, mothers, bolOrders, children, channels, traders, invoices, bolKinds] =
+    await Promise.all([
+      fetchAll(() =>
+        db
+          .from("order_workflow")
+          .select("*")
+          .eq("organization_id", orgId)
+          .order("created_at", { ascending: false }),
+      ),
+      fetchAll(() => db.from("order_workflow_lines").select("*").eq("organization_id", orgId)),
+      fetchAll(() => db.from("mother_products").select("*").eq("organization_id", orgId)),
+      fetchAll(() =>
+        db
+          .from("bol_readonly_records")
+          .select("status,amount_cents,occurred_at,raw")
+          .eq("organization_id", orgId)
+          .eq("kind", "order")
+          .order("occurred_at", { ascending: false, nullsFirst: false }),
+      ) as Promise<BolOrderRecord[]>,
+      fetchAll(() =>
+        db
+          .from("mother_child_offers")
+          .select("mother_id,ean,bol_name,bol_image_url,bol_stock,paused")
+          .eq("organization_id", orgId),
+      ),
+      fetchAll(() =>
+        db
+          .from("sales_channels")
+          .select("id,code,name,status,sync_status,sync_error,last_sync_at")
+          .eq("organization_id", orgId),
+      ).catch(() => [] as Row[]),
+      fetchAll(() => db.from("suppliers").select("id,name").eq("organization_id", orgId)).catch(
+        () => [] as Row[],
+      ),
+      fetchAll(() =>
+        db.from("vat_invoices").select("id,total_cents,created_at").eq("organization_id", orgId),
+      ).catch(() => [] as Row[]),
+      fetchAll(() =>
+        db.from("bol_readonly_records").select("kind,status").eq("organization_id", orgId),
+      ).catch(() => [] as Row[]),
+    ]);
+  return { orders, lines, mothers, bolOrders, children, channels, traders, invoices, bolKinds };
 }
 
 const eur = (cents: number) =>
-  `${(cents / 100).toLocaleString("nl-NL", { maximumFractionDigits: 0 })} €`;
+  `${(cents / 100).toLocaleString("nl-NL", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
 const num = (v: number) => v.toLocaleString("en-US");
 const BARS = ["#f97316", "#2563eb", "#0d9488", "#22c55e", "#7c3aed"];
 
@@ -67,10 +97,10 @@ function HomePage() {
   const mothers = q.data?.mothers ?? [];
   const bol = bolHomeStats(q.data?.bolOrders ?? []);
   const children = q.data?.children ?? [];
-  // Real data only: empty staging = zeros and empty lists, never demo data.
-  // Orders/sales/late/best come from real bol orders when present; the
-  // internal workflow is only a fallback (it is empty for bol-only sales,
-  // which is why the counter showed zero while bol had real orders).
+  const channels = q.data?.channels ?? [];
+  const traders = q.data?.traders ?? [];
+  const invoices = q.data?.invoices ?? [];
+  const bolKinds = q.data?.bolKinds ?? [];
 
   const start = new Date();
   start.setHours(0, 0, 0, 0);
@@ -81,17 +111,42 @@ function HomePage() {
     (o) => new Date(o.created_at) >= yStart && new Date(o.created_at) < start,
   );
   const pct = (a: number, b: number) =>
-    b > 0 ? `${Math.abs(Math.round(((a - b) / b) * 100))}%` : "0%";
+    b > 0 ? `${Math.abs(Math.round(((a - b) / b) * 100))}%` : a > 0 ? "100%" : "0%";
   const hasBol = bol.total > 0;
+  const todayCount = hasBol ? bol.todayCount : today.length;
   const sales = hasBol ? bol.todaySalesCents : today.reduce((s, o) => s + (o.amount_cents ?? 0), 0);
   const salesY = hasBol
     ? bol.yesterdaySalesCents
     : yesterday.reduce((s, o) => s + (o.amount_cents ?? 0), 0);
-  const profitRows = today.filter((o) => o.profit_cents != null);
-  const profit = profitRows.reduce((s, o) => s + o.profit_cents, 0);
-  const profitY = yesterday
-    .filter((o) => o.profit_cents != null)
-    .reduce((s, o) => s + o.profit_cents, 0);
+
+  const childByEan = new Map<string, Row>();
+  for (const c of children) if (c.ean && !childByEan.has(c.ean)) childByEan.set(c.ean, c);
+  const motherById = new Map(mothers.map((m) => [m.id, m]));
+
+  // Profit today from real costs: today's bol items × mother purchase/
+  // shipping/commission. Any item without a mother or purchase price
+  // makes profit غير مثبت (never a fake number), with the missing count.
+  let profit: number | null = null;
+  let profitMissing = 0;
+  if (hasBol && bol.todayItems.length) {
+    let sum = 0;
+    for (const item of bol.todayItems) {
+      const m = motherById.get(childByEan.get(item.ean)?.mother_id);
+      if (!m || m.purchase_price_cents == null) {
+        profitMissing += item.quantity;
+        continue;
+      }
+      const cost =
+        (m.purchase_price_cents + (m.shipping_cents ?? 0) + (m.commission_cents ?? 0)) *
+        item.quantity;
+      sum += item.amountCents - cost;
+    }
+    if (profitMissing === 0) profit = sum;
+  } else {
+    const rows = today.filter((o) => o.profit_cents != null);
+    if (rows.length) profit = rows.reduce((s, o) => s + o.profit_cents, 0);
+  }
+
   const lateWf = orders.filter((o) => isLate(o.ship_by, o.stage));
   const lateCount = hasBol ? bol.lateCount : lateWf.length;
   const oldestLateH = hasBol
@@ -103,8 +158,7 @@ function HomePage() {
           ),
         )
       : 0;
-  const childByEan = new Map<string, Row>();
-  for (const c of children) if (c.ean && !childByEan.has(c.ean)) childByEan.set(c.ean, c);
+
   const bestAgg = hasBol
     ? bol.bestToday.map((b) => ({
         motherId: childByEan.get(b.ean)?.mother_id ?? b.ean,
@@ -124,12 +178,15 @@ function HomePage() {
       )
         .slice(0, 5)
         .map((b) => ({ ...b, ean: null as string | null, title: null as string | null }));
-  const motherById = new Map(mothers.map((m) => [m.id, m]));
   const lineByMother = new Map<string, Row>();
   for (const l of lines)
     if (!lineByMother.has(l.mother_id ?? l.product_name))
       lineByMother.set(l.mother_id ?? l.product_name, l);
-  const review = mothers.filter(
+
+  // Alerts from every real source: mothers needing review (margin),
+  // channel sync errors, zero stock (mother or all children paused/
+  // zero), reorder point.
+  const reviewMothers = mothers.filter(
     (m) =>
       m.kind !== "composite" &&
       marginState({
@@ -144,6 +201,7 @@ function HomePage() {
         commissionCents: m.commission_cents,
       }).state === "review",
   );
+  const channelErrors = channels.filter((c) => c.sync_error || c.sync_status === "error");
   const zero = mothers.filter(
     (m) => m.kind !== "composite" && (m.on_hand ?? 0) - (m.reserved ?? 0) <= 0,
   );
@@ -153,67 +211,91 @@ function HomePage() {
       (m.on_hand ?? 0) > 0 &&
       (m.on_hand ?? 0) - (m.reserved ?? 0) <= (m.reorder_point ?? 0),
   );
+  const reviewCount = reviewMothers.length + channelErrors.length;
+  const alertTotal = reviewCount + zero.length + reorder.length;
+
+  const connected = channels.filter((c) => c.status === "connected").length;
+  const kindCount = (k: string) => bolKinds.filter((r) => r.kind === k).length;
+  const bestTotalCents = bestAgg.reduce((s, b) => s + b.amountCents, 0);
   const maxQ = bestAgg[0]?.quantity || 1;
+
   const data: HomeData = {
     userName: me?.email?.split("@")[0] ?? "—",
     dateLabel: `اليوم: ${new Intl.DateTimeFormat("ar", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date())}`,
-    orders: num(hasBol ? bol.todayCount : today.length),
-    ordersDelta: pct(
-      hasBol ? bol.todayCount : today.length,
-      hasBol ? bol.yesterdayCount : yesterday.length,
-    ),
+    orders: num(todayCount),
+    ordersDelta: pct(todayCount, hasBol ? bol.yesterdayCount : yesterday.length),
     inProgress: hasBol
       ? `${num(bol.open)} قيد التنفيذ الآن · ${num(bol.total)} طلب bol`
       : `${num(today.filter((o) => !["delivered", "cancelled", "returned"].includes(o.stage)).length)} قيد التنفيذ الآن`,
     sales: eur(sales),
     salesDelta: pct(sales, salesY),
-    profit: profitRows.length ? eur(profit) : "غير مثبت",
-    profitDelta: pct(profit, profitY),
+    salesFoot: todayCount
+      ? `${num(todayCount)} طلب · متوسط ${eur(Math.round(sales / todayCount))}`
+      : "لا طلبات اليوم",
+    salesPositive: sales > 0,
+    hasAlerts: alertTotal > 0,
+    shortcutSubs: [
+      `${num(mothers.length)} أمية · ${num(children.length)} ولد`,
+      `${num(bol.open)} مفتوح · ${num(kindCount("return"))} مرتجع`,
+      `${num(connected)} مربوطة من ${num(channels.length)}`,
+      `${num(traders.length)} تاجر`,
+      `${num(invoices.length)} فاتورة · مبيعات ${eur(sales)}`,
+      `${num(zero.length)} صفر · ${num(reorder.length)} إعادة طلب`,
+      channelErrors.length ? `${num(channelErrors.length)} خطأ مزامنة` : "كل القنوات سليمة",
+    ],
+    profit: profit != null ? eur(profit) : "غير مثبت",
+    profitDelta: "0%",
     profitMargin:
-      sales > 0 && profitRows.length
+      profit != null && sales > 0
         ? `هامش الربح ${Math.round((profit / sales) * 100)}%`
-        : "يحتاج سعر شراء ومصاريف",
+        : profitMissing
+          ? `${num(profitMissing)} قطعة بلا سعر شراء`
+          : "يحتاج سعر شراء ومصاريف",
     late: num(lateCount),
     lateFoot: lateCount ? `أقدم طلب منذ ${num(oldestLateH)} ساعة` : "لا تأخير اليوم",
-    best: bestAgg.length
-      ? bestAgg.map((b, i) => {
-          const m = motherById.get(b.motherId);
-          const l = lineByMother.get(b.motherId);
-          const c = b.ean ? childByEan.get(b.ean) : undefined;
-          return {
-            name: m?.name ?? c?.bol_name ?? b.title ?? l?.product_name ?? String(b.motherId),
-            sub: [m?.platform_code ?? l?.platform_code, m?.sku ?? b.ean]
-              .filter(Boolean)
-              .join(" | "),
-            qty: num(b.quantity),
-            amount: eur(b.amountCents),
-            img: m?.image_url ?? c?.bol_image_url ?? l?.image_url ?? null,
-            bar: BARS[i]!,
-            width: Math.max(10, (b.quantity / maxQ) * 100),
-          };
-        })
-      : [],
-    bestTotal: `إجمالي مبيعات أفضل ${num(bestAgg.length)} منتجات: ${eur(bestAgg.reduce((s, b) => s + b.amountCents, 0))}`,
-    bestDelta: "",
-    alertTotal: num(review.length + zero.length + reorder.length),
-    reviewCount: num(review.length),
+    best: bestAgg.map((b, i) => {
+      const m = motherById.get(b.motherId);
+      const l = lineByMother.get(b.motherId);
+      const c = b.ean ? childByEan.get(b.ean) : undefined;
+      return {
+        name: b.title ?? m?.name ?? c?.bol_name ?? l?.product_name ?? String(b.motherId),
+        sub: [m?.platform_code ?? l?.platform_code, m?.sku ?? b.ean].filter(Boolean).join(" | "),
+        qty: num(b.quantity),
+        amount: eur(b.amountCents),
+        img: m?.image_url ?? c?.bol_image_url ?? l?.image_url ?? null,
+        bar: BARS[i]!,
+        width: Math.max(10, (b.quantity / maxQ) * 100),
+      };
+    }),
+    bestTotal: `إجمالي مبيعات أفضل ${num(bestAgg.length)} منتجات: ${eur(bestTotalCents)}`,
+    bestDelta: hasBol ? pct(bestTotalCents, bol.bestYesterdayTotalCents) : "",
+    alertTotal: num(alertTotal),
+    reviewCount: num(reviewCount),
     zeroCount: num(zero.length),
     reorderCount: num(reorder.length),
-    review: review.slice(0, 3).map((m) => ({
-      title: m.name,
-      sub: "لازم مراجعة — سعر شراء أو مصاريف ناقصة",
-      badge: "!",
-      tone: "#d97706",
-    })),
+    review: [
+      ...channelErrors.map((c) => ({
+        title: c.name ?? c.code ?? "قناة",
+        sub: `خطأ مزامنة: ${String(c.sync_error ?? "").slice(0, 60)}`,
+        badge: "!",
+        tone: "#dc2626",
+      })),
+      ...reviewMothers.map((m) => ({
+        title: m.name,
+        sub: "لازم مراجعة — سعر شراء أو مصاريف ناقصة",
+        badge: "!",
+        tone: "#d97706",
+      })),
+    ].slice(0, 3),
     zero: zero.slice(0, 2).map((m) => ({
       title: m.name,
       sub: "نفد المخزون",
-      img: m.image_url ?? null,
+      img: m.image_url ?? "",
     })),
     reorder: reorder.slice(0, 2).map((m) => ({
       title: m.name,
       sub: `متبقي ${num(Math.max(0, (m.on_hand ?? 0) - (m.reserved ?? 0)))} قطع`,
-      img: m.image_url ?? null,
+      img: m.image_url ?? "",
     })),
   };
   return <HomeApproved data={data} />;

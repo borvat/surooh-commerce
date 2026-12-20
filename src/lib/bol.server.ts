@@ -1,5 +1,6 @@
 // Server-only: bol.com Retailer API + credential encryption. Never import from client code.
 import { parseCsv } from "@/lib/csv";
+import { bolOrderAmountCents } from "@/lib/bol-order-items";
 
 const API = "https://api.bol.com";
 const V10_JSON = "application/vnd.retailer.v10+json";
@@ -380,27 +381,58 @@ export async function fetchBolReadonly(
     [
       "orders",
       async () => {
+        // The orders LIST payload has no unitPrice/title on items, so
+        // amount_cents came out null and home sales showed 0 € while
+        // orders existed. Fetch each order's DETAIL (GET only) and
+        // compute amount from orderItems unitPrice×quantity (or bol
+        // totalPrice). Most recent first, capped per sync; a failed
+        // detail falls back to the list payload for that order.
+        const listed: { o: any; status: string }[] = []; // eslint-disable-line @typescript-eslint/no-explicit-any
         for (const status of ["OPEN", "SHIPPED"]) {
           for (let page = 1; page <= 5; page++) {
             const j = await get(`/retailer/orders?status=${status}&page=${page}`);
             const orders = (j.orders ?? []) as any[]; // eslint-disable-line @typescript-eslint/no-explicit-any
-            for (const o of orders) {
-              if (!o.orderId) continue;
-              const total = (o.orderItems ?? []).reduce(
-                (s: number, i: any) => s + (i.unitPrice ?? 0) * (i.quantity ?? 1), // eslint-disable-line @typescript-eslint/no-explicit-any
-                0,
-              );
-              records.push({
-                kind: "order",
-                externalId: String(o.orderId),
-                status,
-                amountCents: total > 0 ? cents(total) : null,
-                occurredAt: o.orderPlacedDateTime ?? null,
-                raw: o,
-              });
-            }
+            for (const o of orders) if (o.orderId) listed.push({ o, status });
             if (orders.length < 50) break;
           }
+        }
+        listed.sort((a, b) =>
+          String(b.o.orderPlacedDateTime ?? "").localeCompare(
+            String(a.o.orderPlacedDateTime ?? ""),
+          ),
+        );
+        const DETAIL_CAP = 300;
+        const detailed = new Map<string, any>(); // eslint-disable-line @typescript-eslint/no-explicit-any
+        const needDetail = listed
+          .filter(({ o }) => bolOrderAmountCents(o.orderItems) == null)
+          .slice(0, DETAIL_CAP);
+        for (let i = 0; i < needDetail.length; i += 4) {
+          await Promise.all(
+            needDetail.slice(i, i + 4).map(async ({ o }) => {
+              try {
+                detailed.set(
+                  String(o.orderId),
+                  await get(`/retailer/orders/${encodeURIComponent(String(o.orderId))}`),
+                );
+              } catch (e) {
+                errors.push(
+                  `order-detail ${o.orderId}: ${e instanceof Error ? e.message : String(e)}`,
+                );
+              }
+            }),
+          );
+        }
+        for (const { o, status } of listed) {
+          const detail = detailed.get(String(o.orderId));
+          const raw = detail?.orderItems?.length ? { ...o, ...detail } : o;
+          records.push({
+            kind: "order",
+            externalId: String(o.orderId),
+            status,
+            amountCents: bolOrderAmountCents(raw.orderItems),
+            occurredAt: raw.orderPlacedDateTime ?? o.orderPlacedDateTime ?? null,
+            raw,
+          });
         }
       },
     ],

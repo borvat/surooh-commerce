@@ -1,24 +1,25 @@
 /**
  * Home KPIs from real bol orders (bol_readonly_records, kind='order').
- * The home page previously read only order_workflow, which is empty until
- * orders enter the internal flow, so Sam's real bol orders never showed.
- * Pure functions: no demo data, empty input = zeros.
+ * Pure functions: no demo data, empty input = zeros. Sales fall back to
+ * the raw orderItems amount when amount_cents was not yet backfilled,
+ * so existing records never show a fake 0 € while items carry prices.
  */
+import {
+  bolItemKey,
+  bolLineAmountCents,
+  bolOrderAmountCents,
+  effectiveQty,
+  type BolOrderItem,
+} from "./bol-order-items";
+
 export type BolOrderRecord = {
   status: string | null;
   amount_cents: number | null;
   occurred_at: string | null;
-  raw?: {
-    orderItems?: {
-      quantity?: number;
-      unitPrice?: number;
-      latestDeliveryDate?: string;
-      expiryDate?: string;
-      product?: { ean?: string; title?: string };
-      offer?: { reference?: string };
-    }[];
-  } | null;
+  raw?: { orderItems?: BolOrderItem[] } | null;
 };
+
+export type BolBest = { ean: string; title: string | null; quantity: number; amountCents: number };
 
 export type BolHomeStats = {
   total: number;
@@ -29,7 +30,9 @@ export type BolHomeStats = {
   yesterdaySalesCents: number;
   lateCount: number;
   oldestLateHours: number;
-  bestToday: { ean: string; title: string | null; quantity: number; amountCents: number }[];
+  bestToday: BolBest[];
+  bestYesterdayTotalCents: number;
+  todayItems: { ean: string; title: string | null; quantity: number; amountCents: number }[];
 };
 
 const dayStart = (d: Date) => {
@@ -37,6 +40,32 @@ const dayStart = (d: Date) => {
   x.setHours(0, 0, 0, 0);
   return x;
 };
+
+const recordAmount = (r: BolOrderRecord): number =>
+  r.amount_cents ?? bolOrderAmountCents(r.raw?.orderItems) ?? 0;
+
+function bestOf(rows: BolOrderRecord[]): BolBest[] {
+  const byKey = new Map<string, BolBest>();
+  for (const r of rows)
+    for (const i of r.raw?.orderItems ?? []) {
+      const key = bolItemKey(i);
+      const qty = effectiveQty(i);
+      if (!key || qty === 0) continue;
+      const cur = byKey.get(key) ?? {
+        ean: i.product?.ean ?? key,
+        title: i.product?.title ?? null,
+        quantity: 0,
+        amountCents: 0,
+      };
+      if (!cur.title && i.product?.title) cur.title = i.product.title;
+      cur.quantity += qty;
+      cur.amountCents += bolLineAmountCents(i);
+      byKey.set(key, cur);
+    }
+  return [...byKey.values()].sort(
+    (a, b) => b.quantity - a.quantity || b.amountCents - a.amountCents,
+  );
+}
 
 export function bolHomeStats(records: BolOrderRecord[], now = new Date()): BolHomeStats {
   const start = dayStart(now);
@@ -49,9 +78,8 @@ export function bolHomeStats(records: BolOrderRecord[], now = new Date()): BolHo
   };
   const today = records.filter((r) => inDay(r, start));
   const yesterday = records.filter((r) => inDay(r, yStart, start));
-  const sum = (rows: BolOrderRecord[]) => rows.reduce((s, r) => s + (r.amount_cents ?? 0), 0);
+  const sum = (rows: BolOrderRecord[]) => rows.reduce((s, r) => s + recordAmount(r), 0);
 
-  // Late = still OPEN past its bol delivery/expiry deadline in raw payload.
   const late = records.filter((r) => {
     if ((r.status ?? "").toUpperCase() !== "OPEN") return false;
     return (r.raw?.orderItems ?? []).some((i) => {
@@ -68,23 +96,7 @@ export function bolHomeStats(records: BolOrderRecord[], now = new Date()): BolHo
       )
     : 0;
 
-  const byEan = new Map<string, BolHomeStats["bestToday"][number]>();
-  for (const r of today)
-    for (const i of r.raw?.orderItems ?? []) {
-      const ean = i.product?.ean ?? i.offer?.reference ?? "";
-      if (!ean) continue;
-      const qty = Math.max(1, Math.trunc(i.quantity ?? 1));
-      const cur = byEan.get(ean) ?? {
-        ean,
-        title: i.product?.title ?? null,
-        quantity: 0,
-        amountCents: 0,
-      };
-      cur.quantity += qty;
-      cur.amountCents += Math.round((i.unitPrice ?? 0) * 100) * qty;
-      byEan.set(ean, cur);
-    }
-
+  const bestTodayAll = bestOf(today);
   return {
     total: records.length,
     open: records.filter((r) => (r.status ?? "").toUpperCase() === "OPEN").length,
@@ -94,6 +106,10 @@ export function bolHomeStats(records: BolOrderRecord[], now = new Date()): BolHo
     yesterdaySalesCents: sum(yesterday),
     lateCount: late.length,
     oldestLateHours,
-    bestToday: [...byEan.values()].sort((a, b) => b.quantity - a.quantity).slice(0, 5),
+    bestToday: bestTodayAll.slice(0, 5),
+    bestYesterdayTotalCents: bestOf(yesterday)
+      .slice(0, 5)
+      .reduce((s, b) => s + b.amountCents, 0),
+    todayItems: bestTodayAll,
   };
 }

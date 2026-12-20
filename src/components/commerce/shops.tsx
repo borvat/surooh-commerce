@@ -78,7 +78,7 @@ function Badge({ s }: { s: Store }) {
     </Pill>
   );
 }
-function SyncControl({ s }: { s: Store }) {
+function SyncControl({ s, autoOnly = false }: { s: Store; autoOnly?: boolean }) {
   const action = useChange(),
     sync = useServerFn(syncBolChannelNow);
   const busy =
@@ -89,19 +89,21 @@ function SyncControl({ s }: { s: Store }) {
     busy || action.pending || !s.active || s.status !== "connected" || s.provider !== "bol";
   return (
     <div className="controls">
-      <Btn
-        disabled={disabled || lab}
-        title={lab ? "السحب الخارجي معطّل في الاختبار" : undefined}
-        onClick={() =>
-          action.run(async () => {
-            const result = await sync({ data: { channelId: s.id } });
-            if (!result.ok || result.skipped)
-              throw new Error(result.error ?? "تعذّر بدء السحب الآن");
-          }, "اكتمل السحب")
-        }
-      >
-        <RefreshCw size={16} /> {busy ? "جارٍ السحب" : "مزامنة يدوية (احتياطي)"}
-      </Btn>
+      {!autoOnly && (
+        <Btn
+          disabled={disabled || lab}
+          title={lab ? "السحب الخارجي معطّل في الاختبار" : undefined}
+          onClick={() =>
+            action.run(async () => {
+              const result = await sync({ data: { channelId: s.id } });
+              if (!result.ok || result.skipped)
+                throw new Error(result.error ?? "تعذّر بدء السحب الآن");
+            }, "اكتمل السحب")
+          }
+        >
+          <RefreshCw size={16} /> {busy ? "جارٍ السحب" : "مزامنة يدوية (احتياطي)"}
+        </Btn>
+      )}
       <Btn
         role="switch"
         aria-checked={s.auto_sync_enabled}
@@ -178,7 +180,7 @@ export function StorePage() {
       return { id: a.user_id, name: user?.display_name || user?.email || "مشرف شركة" };
     });
   return (
-    <div className="stack">
+    <div className="stack registration">
       <SourceHealth sources={sources} />
       {selector && <div>{selector}</div>}
       <Shop
@@ -477,11 +479,13 @@ function Shop({
               <b>كل دقيقة</b>
               <div>آخر نجاح كامل · {localDate(s.last_auto_sync_at, true)}</div>
             </div>
-            <SyncControl s={s} />
+            <div className="toolbar">
+              <SyncControl s={s} autoOnly />
+              <Jump className="text-btn" href={shopLink}>
+                سجل المزامنة <ChevronLeft size={15} />
+              </Jump>
+            </div>
             {lab && <small>الاختبار محلي، لا يتصل بالمتجر الخارجي.</small>}
-            <Jump className="text-btn" href={shopLink}>
-              سجل المزامنة <ChevronLeft size={15} />
-            </Jump>
           </div>
         </div>
       </div>

@@ -2642,6 +2642,44 @@ div:has(+ .commerce-dialog)[data-state="open"] {
   border-radius: 0 0 var(--radius-box) var(--radius-box);
 }
 
+/* Keep registration actions visible on the 1280 × 960 store layout.
+   Long addresses and extended details can still flow naturally. */
+@media (min-width: 1131px) and (max-height: 1040px) {
+  .registration {
+    --gap: 14px;
+  }
+  .registration .setup-steps {
+    padding-block: 16px;
+  }
+  .registration .shop-grid > .stack + .stack {
+    gap: 12px;
+  }
+  .registration :is(.readiness, .store-missing) {
+    padding: 12px;
+    gap: 5px;
+  }
+  .registration .store-cell {
+    min-height: 94px;
+    padding-block: 15px;
+  }
+  .registration .supervisor-select .store-cell {
+    min-height: 76px;
+  }
+  .registration .shop-actions {
+    padding-block: 10px;
+  }
+  .registration .readiness .percent b {
+    width: 56px;
+    height: 56px;
+  }
+  .registration .shop-sync {
+    padding-block: 6px;
+  }
+  .registration .store-missing .control {
+    min-height: 27px;
+    padding-block: 2px;
+  }
+}
 .trader-title .section-icon {
   width: 72px;
   height: 72px;

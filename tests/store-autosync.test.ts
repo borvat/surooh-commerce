@@ -75,3 +75,39 @@ describe("auto-sync scheduling", () => {
     expect(nextSyncAfterFailure(10, now).toISOString()).toBe("2026-12-20T06:00:00.000Z");
   });
 });
+
+describe("honest sync status label", () => {
+  const now = new Date("2026-12-20T07:00:00Z");
+  test("running shows how long, expired lock says stuck", async () => {
+    const { syncStatusLabel } = await import("../src/lib/auto-sync");
+    expect(
+      syncStatusLabel({ sync_status: "running", sync_locked_until: "2026-12-20T07:08:00Z" }, now),
+    ).toContain("بدأت قبل 2 دقيقة");
+    expect(
+      syncStatusLabel({ sync_status: "running", sync_locked_until: "2026-12-20T06:59:00Z" }, now),
+    ).toContain("معلّقة");
+  });
+  test("success shows last success, stale is called late", async () => {
+    const { syncStatusLabel } = await import("../src/lib/auto-sync");
+    expect(
+      syncStatusLabel(
+        {
+          sync_status: "success",
+          sync_interval_minutes: 1,
+          last_auto_sync_at: "2026-12-20T06:59:00Z",
+        },
+        now,
+      ),
+    ).toContain("آخر نجاح قبل دقيقة");
+    expect(
+      syncStatusLabel(
+        {
+          sync_status: "success",
+          sync_interval_minutes: 1,
+          last_auto_sync_at: "2026-12-20T06:00:00Z",
+        },
+        now,
+      ),
+    ).toContain("متأخرة");
+  });
+});

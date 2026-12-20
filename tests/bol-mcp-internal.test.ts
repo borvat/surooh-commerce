@@ -115,3 +115,38 @@ describe("MCP read-only pull feeds home (orders value, best-sellers, invoices)",
     expect(seen.some((u) => /cancellation|export|unpublished/.test(u))).toBe(false);
   });
 });
+
+describe("bol product photos (get_product_assets)", () => {
+  test("assets request is a read-only GET with usage=PRIMARY", () => {
+    expect(
+      buildBolMcpRequest("get_product_assets", { ean: "8721033127879", usage: "PRIMARY" }),
+    ).toEqual({
+      method: "GET",
+      path: "/retailer/products/8721033127879/assets?usage=PRIMARY",
+      headers: {},
+    });
+  });
+
+  test("pickBolPrimaryImageUrl prefers PRIMARY medium, falls back, null when none", async () => {
+    const { pickBolPrimaryImageUrl } = await import("../src/lib/bol-mcp");
+    expect(
+      pickBolPrimaryImageUrl({
+        assets: [
+          { usage: "SECONDARY", variants: [{ size: "medium", url: "https://x/sec.jpg" }] },
+          {
+            usage: "PRIMARY",
+            variants: [
+              { size: "small", url: "https://x/small.jpg" },
+              { size: "medium", url: "https://x/medium.jpg" },
+            ],
+          },
+        ],
+      }),
+    ).toBe("https://x/medium.jpg");
+    expect(pickBolPrimaryImageUrl({ assets: [{ variants: [{ url: "https://x/a.jpg" }] }] })).toBe(
+      "https://x/a.jpg",
+    );
+    expect(pickBolPrimaryImageUrl({ assets: [] })).toBeNull();
+    expect(pickBolPrimaryImageUrl(null)).toBeNull();
+  });
+});

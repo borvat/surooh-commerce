@@ -22,6 +22,8 @@ export async function callBolMcpTool<T = unknown>(
   const req = buildBolMcpRequest(tool, args);
   const res = await fetchFn(`${API}${req.path}`, {
     method: req.method,
+    // A hung bol request must never wedge the whole 1-minute sync.
+    signal: AbortSignal.timeout(20_000),
     headers: {
       Authorization: `Bearer ${token}`,
       Accept: V10_JSON,
@@ -72,6 +74,7 @@ const isoDay = (d: Date) => d.toISOString().slice(0, 10);
 export async function pullBolMcpReadonly(
   token: string,
   fetchFn: BolMcpFetch = fetch,
+  knownOrderAmounts: Map<string, number> = new Map(),
 ): Promise<BolMcpPull> {
   const records: BolMcpRecord[] = [];
   const inventory: Record<string, unknown>[] = [];
@@ -110,8 +113,15 @@ export async function pullBolMcpReadonly(
         // List items carry no unitPrice/title; detail does. Newest first.
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const detailed = new Map<string, any>();
+        // Detail only for orders we have no stored amount for yet —
+        // refetching 300 details every minute made each run outlast
+        // its interval and look hung (Sam 2026-12-20).
         const need = listed
-          .filter(({ o }) => bolOrderAmountCents(o.orderItems) == null)
+          .filter(
+            ({ o }) =>
+              bolOrderAmountCents(o.orderItems) == null &&
+              !knownOrderAmounts.has(String(o.orderId)),
+          )
           .slice(0, 300);
         for (let i = 0; i < need.length; i += 4) {
           await Promise.all(
@@ -136,7 +146,10 @@ export async function pullBolMcpReadonly(
             kind: "order",
             externalId: String(o.orderId),
             status,
-            amountCents: bolOrderAmountCents(raw.orderItems),
+            amountCents:
+              bolOrderAmountCents(raw.orderItems) ??
+              knownOrderAmounts.get(String(o.orderId)) ??
+              null,
             occurredAt: raw.orderPlacedDateTime ?? o.orderPlacedDateTime ?? null,
             raw,
           });
@@ -239,12 +252,14 @@ export async function pullBolMcpReadonly(
     ],
   ];
 
-  for (const [name, run] of sources) {
-    try {
-      await run();
-    } catch (e) {
-      errors.push(`${name}: ${e instanceof Error ? e.message : String(e)}`);
-    }
-  }
+  await Promise.all(
+    sources.map(async ([name, run]) => {
+      try {
+        await run();
+      } catch (e) {
+        errors.push(`${name}: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }),
+  );
   return { retailer, records, inventory, errors };
 }

@@ -243,3 +243,27 @@ export function buildBolMcpRequest(
   const qs = query.toString();
   return { method: "GET", path: qs ? `${path}?${qs}` : path, headers };
 }
+
+/**
+ * Pick the official bol product photo from a get_product_assets payload:
+ * PRIMARY asset first, medium > large > small variant (same choice the
+ * manual enrichment always made). Null when bol has no photo for the EAN.
+ */
+export function pickBolPrimaryImageUrl(payload: unknown): string | null {
+  const assets =
+    (payload as { assets?: { usage?: string; variants?: { size?: string; url?: string }[] }[] })
+      ?.assets ?? [];
+  const ordered = [
+    ...assets.filter((a) => (a.usage ?? "").toUpperCase() === "PRIMARY"),
+    ...assets.filter((a) => (a.usage ?? "").toUpperCase() !== "PRIMARY"),
+  ];
+  for (const asset of ordered) {
+    const variants = asset.variants ?? [];
+    const best =
+      ["medium", "large", "small"]
+        .map((s) => variants.find((v) => v.size === s && v.url))
+        .find(Boolean) ?? variants.find((v) => v.url);
+    if (best?.url) return best.url;
+  }
+  return null;
+}

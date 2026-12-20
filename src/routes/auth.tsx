@@ -30,24 +30,29 @@ function AuthPage() {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
-    const res =
-      mode === "in"
-        ? await supabase.auth.signInWithPassword({ email, password })
-        : await supabase.auth.signUp({
-            email,
-            password,
-            options: { emailRedirectTo: window.location.origin + "/dashboard" },
-          });
-    setBusy(false);
-    if (res.error) {
-      toast.error(res.error.message);
-      return;
+    try {
+      const res =
+        mode === "in"
+          ? await supabase.auth.signInWithPassword({ email, password })
+          : await supabase.auth.signUp({
+              email,
+              password,
+              options: { emailRedirectTo: window.location.origin + "/dashboard" },
+            });
+      if (res.error) {
+        toast.error(res.error.message);
+        return;
+      }
+      if (mode === "up" && !res.data.session) {
+        toast.success("تحقق من بريدك الإلكتروني لتأكيد الحساب.");
+        return;
+      }
+      navigate({ to: "/dashboard" });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "حدث خطأ غير متوقع، حاول مجدداً.");
+    } finally {
+      setBusy(false);
     }
-    if (mode === "up" && !res.data.session) {
-      toast.success("تحقق من بريدك الإلكتروني لتأكيد الحساب.");
-      return;
-    }
-    navigate({ to: "/dashboard" });
   }
 
   async function google() {

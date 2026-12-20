@@ -134,3 +134,41 @@ describe("one calculation behind list, report and home", () => {
     expect(totalKnown([0, null])).toBeNull();
   });
 });
+
+import {
+  orderMatches,
+  packRows,
+  possibleTasks,
+  orderFilter,
+  attachShipping,
+} from "../src/lib/order-view";
+import { salesReport } from "../src/lib/reports";
+import type { Line } from "../src/lib/commerce";
+test("packing prints saved recipes with final, un-cancelled totals only", () => {
+  const line = {
+    order_qty: 3,
+    cancelled_units: 1,
+    stock_recipe: [{ pieces: 6, id: "1", name: "saved", location: "old" }],
+  } as unknown as Line;
+  expect(packRows([line])[0]).toMatchObject({ pieces: 12, name: "saved", location: "old" });
+  expect(packRows([line, line])[0]?.pieces).toBe(24);
+  expect(packRows([{ ...line, cancelled_units: 3 }])).toHaveLength(0);
+});
+test("daily links, report period, store scope and protected external orders use one source", () => {
+  const all = salesIndex(
+    catalog,
+    [],
+    [order("north", "01", "123"), order("south", "02", "123")],
+    [],
+    [],
+    now,
+  ).all;
+  expect(orderMatches(all[0]!, "open", now)).toBe(true);
+  expect(possibleTasks(all[0]!)).not.toContain("shipped");
+  expect(orderFilter(attachShipping(all, []), { source: "bol", stage: "today" }, now)).toHaveLength(
+    2,
+  );
+  expect(salesReport(all, { period: "today", source: "bol" }, now).amount).toBe(2000);
+  expect(salesReport(all, { period: "today", source: "bol", mother: "a" }, now).amount).toBe(1000);
+  expect(salesReport(all, { period: "today", source: "manual" }, now).orders).toHaveLength(0);
+});

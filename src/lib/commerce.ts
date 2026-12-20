@@ -202,6 +202,10 @@ export type SaleLine = {
   amount: number | null;
   profit: number | null;
   missingPurchase: boolean;
+  purchase: number | null;
+  shipping: number | null;
+  commission: number | null;
+  snapshot: Line | undefined;
   traderId: string | null;
   fulfilment: string;
 };
@@ -220,7 +224,8 @@ export type Sale = {
   amount: number | null;
   profit: number | null;
   lines: SaleLine[];
-  workflow?: Workflow;
+  workflow?: Workflow | undefined;
+  record?: RecordRow;
 };
 export const periodRows = (orders: Sale[], start: Date, end: Date) =>
   orders.filter((o) => o.active && o.at && new Date(o.at) >= start && new Date(o.at) < end);
@@ -239,6 +244,7 @@ export function salesIndex(
   const manualById = groupBy(lines, (l) => l.workflow_id);
   const bol: Sale[] = [];
   const seen = new Set<string>();
+  const workflows = new Map(orders.filter((o) => o.channel_id).map((o) => [o.order_ref, o]));
   const snapshots = new Map(
     orders.filter((o) => o.channel_id).map((o) => [o.order_ref, manualById.get(o.id) ?? []]),
   );
@@ -300,6 +306,10 @@ export function salesIndex(
         amount,
         profit,
         missingPurchase: cost == null,
+        purchase: cost == null ? null : cost * units,
+        shipping: ship == null ? null : ship * units,
+        commission: commission == null ? null : commission * units,
+        snapshot: snap,
         traderId: snap?.trader_id ?? m?.supplier_id ?? null,
         fulfilment: item.fulfilment?.method ?? item.fulfilmentMethod ?? offer?.fulfillment ?? "—",
       };
@@ -313,6 +323,8 @@ export function salesIndex(
     bol.push({
       id,
       ref: row.external_id,
+      record: row,
+      workflow: workflows.get("bol:" + id),
       org: row.organization_id,
       channel: row.channel_id,
       store: ch?.store_name ?? ch?.account_label ?? ch?.name ?? "bol",
@@ -368,6 +380,11 @@ export function salesIndex(
                   l.order_qty *
                     (l.unit_cost_cents + l.unit_shipping_cents + l.unit_commission_cents),
             missingPurchase: l.unit_cost_cents == null,
+            purchase: l.unit_cost_cents == null ? null : l.unit_cost_cents * l.order_qty,
+            shipping: l.unit_shipping_cents == null ? null : l.unit_shipping_cents * l.order_qty,
+            commission:
+              l.unit_commission_cents == null ? null : l.unit_commission_cents * l.order_qty,
+            snapshot: l,
             traderId: l.trader_id,
             fulfilment: "FBR",
           };

@@ -35,6 +35,8 @@ const NAV = [
   { to: "/platform", label: "Platform", Icon: Layers },
   { to: "/bol-labels", label: "Bol-labels / VVB", Icon: Truck },
   { to: "/movements", label: "السجل", Icon: History },
+  { to: "/users", label: "المستخدمون والصلاحيات", Icon: Settings },
+  { to: "/chat", label: "الدردشة ورسائل الإدارة", Icon: History },
   { to: "/settings", label: "الإعدادات", Icon: Settings },
 ] as const;
 import { supabase } from "@/integrations/supabase/client";

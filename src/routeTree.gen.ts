@@ -16,6 +16,7 @@ import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as AuthenticatedBolLabelsRouteImport } from './routes/_authenticated/bol-labels'
 import { Route as AuthenticatedBundlesRouteImport } from './routes/_authenticated/bundles'
 import { Route as AuthenticatedChannelsRouteImport } from './routes/_authenticated/channels'
+import { Route as AuthenticatedChatRouteImport } from './routes/_authenticated/chat'
 import { Route as AuthenticatedComponentsRouteImport } from './routes/_authenticated/components'
 import { Route as AuthenticatedDashboardRouteImport } from './routes/_authenticated/dashboard'
 import { Route as AuthenticatedDiagnosticsRouteImport } from './routes/_authenticated/diagnostics'
@@ -35,6 +36,7 @@ import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticat
 import { Route as AuthenticatedSetupRouteImport } from './routes/_authenticated/setup'
 import { Route as AuthenticatedStoreRouteImport } from './routes/_authenticated/store'
 import { Route as AuthenticatedTradersRouteImport } from './routes/_authenticated/traders'
+import { Route as AuthenticatedUsersRouteImport } from './routes/_authenticated/users'
 import { Route as AuthenticatedWarehouseRouteImport } from './routes/_authenticated/warehouse'
 import { Route as AuthenticatedProductsProductIdRouteImport } from './routes/_authenticated/products_.$productId'
 
@@ -70,6 +72,11 @@ const AuthenticatedBundlesRoute = AuthenticatedBundlesRouteImport.update({
 const AuthenticatedChannelsRoute = AuthenticatedChannelsRouteImport.update({
   id: '/channels',
   path: '/channels',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedChatRoute = AuthenticatedChatRouteImport.update({
+  id: '/chat',
+  path: '/chat',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedComponentsRoute = AuthenticatedComponentsRouteImport.update({
@@ -169,6 +176,11 @@ const AuthenticatedTradersRoute = AuthenticatedTradersRouteImport.update({
   path: '/traders',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedUsersRoute = AuthenticatedUsersRouteImport.update({
+  id: '/users',
+  path: '/users',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedWarehouseRoute = AuthenticatedWarehouseRouteImport.update({
   id: '/warehouse',
   path: '/warehouse',
@@ -188,6 +200,7 @@ export interface FileRoutesByFullPath {
   '/bol-labels': typeof AuthenticatedBolLabelsRoute
   '/bundles': typeof AuthenticatedBundlesRoute
   '/channels': typeof AuthenticatedChannelsRoute
+  '/chat': typeof AuthenticatedChatRoute
   '/components': typeof AuthenticatedComponentsRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
   '/diagnostics': typeof AuthenticatedDiagnosticsRoute
@@ -207,6 +220,7 @@ export interface FileRoutesByFullPath {
   '/setup': typeof AuthenticatedSetupRoute
   '/store': typeof AuthenticatedStoreRoute
   '/traders': typeof AuthenticatedTradersRoute
+  '/users': typeof AuthenticatedUsersRoute
   '/warehouse': typeof AuthenticatedWarehouseRoute
   '/products/$productId': typeof AuthenticatedProductsProductIdRoute
 }
@@ -217,6 +231,7 @@ export interface FileRoutesByTo {
   '/bol-labels': typeof AuthenticatedBolLabelsRoute
   '/bundles': typeof AuthenticatedBundlesRoute
   '/channels': typeof AuthenticatedChannelsRoute
+  '/chat': typeof AuthenticatedChatRoute
   '/components': typeof AuthenticatedComponentsRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
   '/diagnostics': typeof AuthenticatedDiagnosticsRoute
@@ -236,6 +251,7 @@ export interface FileRoutesByTo {
   '/setup': typeof AuthenticatedSetupRoute
   '/store': typeof AuthenticatedStoreRoute
   '/traders': typeof AuthenticatedTradersRoute
+  '/users': typeof AuthenticatedUsersRoute
   '/warehouse': typeof AuthenticatedWarehouseRoute
   '/products/$productId': typeof AuthenticatedProductsProductIdRoute
 }
@@ -248,6 +264,7 @@ export interface FileRoutesById {
   '/_authenticated/bol-labels': typeof AuthenticatedBolLabelsRoute
   '/_authenticated/bundles': typeof AuthenticatedBundlesRoute
   '/_authenticated/channels': typeof AuthenticatedChannelsRoute
+  '/_authenticated/chat': typeof AuthenticatedChatRoute
   '/_authenticated/components': typeof AuthenticatedComponentsRoute
   '/_authenticated/dashboard': typeof AuthenticatedDashboardRoute
   '/_authenticated/diagnostics': typeof AuthenticatedDiagnosticsRoute
@@ -267,6 +284,7 @@ export interface FileRoutesById {
   '/_authenticated/setup': typeof AuthenticatedSetupRoute
   '/_authenticated/store': typeof AuthenticatedStoreRoute
   '/_authenticated/traders': typeof AuthenticatedTradersRoute
+  '/_authenticated/users': typeof AuthenticatedUsersRoute
   '/_authenticated/warehouse': typeof AuthenticatedWarehouseRoute
   '/_authenticated/products_/$productId': typeof AuthenticatedProductsProductIdRoute
 }
@@ -279,6 +297,7 @@ export interface FileRouteTypes {
     | '/bol-labels'
     | '/bundles'
     | '/channels'
+    | '/chat'
     | '/components'
     | '/dashboard'
     | '/diagnostics'
@@ -298,6 +317,7 @@ export interface FileRouteTypes {
     | '/setup'
     | '/store'
     | '/traders'
+    | '/users'
     | '/warehouse'
     | '/products/$productId'
   fileRoutesByTo: FileRoutesByTo
@@ -308,6 +328,7 @@ export interface FileRouteTypes {
     | '/bol-labels'
     | '/bundles'
     | '/channels'
+    | '/chat'
     | '/components'
     | '/dashboard'
     | '/diagnostics'
@@ -327,6 +348,7 @@ export interface FileRouteTypes {
     | '/setup'
     | '/store'
     | '/traders'
+    | '/users'
     | '/warehouse'
     | '/products/$productId'
   id:
@@ -338,6 +360,7 @@ export interface FileRouteTypes {
     | '/_authenticated/bol-labels'
     | '/_authenticated/bundles'
     | '/_authenticated/channels'
+    | '/_authenticated/chat'
     | '/_authenticated/components'
     | '/_authenticated/dashboard'
     | '/_authenticated/diagnostics'
@@ -357,6 +380,7 @@ export interface FileRouteTypes {
     | '/_authenticated/setup'
     | '/_authenticated/store'
     | '/_authenticated/traders'
+    | '/_authenticated/users'
     | '/_authenticated/warehouse'
     | '/_authenticated/products_/$productId'
   fileRoutesById: FileRoutesById
@@ -417,6 +441,13 @@ declare module '@tanstack/react-router' {
       path: '/channels'
       fullPath: '/channels'
       preLoaderRoute: typeof AuthenticatedChannelsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/chat': {
+      id: '/_authenticated/chat'
+      path: '/chat'
+      fullPath: '/chat'
+      preLoaderRoute: typeof AuthenticatedChatRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/components': {
@@ -552,6 +583,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedTradersRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/users': {
+      id: '/_authenticated/users'
+      path: '/users'
+      fullPath: '/users'
+      preLoaderRoute: typeof AuthenticatedUsersRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/warehouse': {
       id: '/_authenticated/warehouse'
       path: '/warehouse'
@@ -573,6 +611,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedBolLabelsRoute: typeof AuthenticatedBolLabelsRoute
   AuthenticatedBundlesRoute: typeof AuthenticatedBundlesRoute
   AuthenticatedChannelsRoute: typeof AuthenticatedChannelsRoute
+  AuthenticatedChatRoute: typeof AuthenticatedChatRoute
   AuthenticatedComponentsRoute: typeof AuthenticatedComponentsRoute
   AuthenticatedDashboardRoute: typeof AuthenticatedDashboardRoute
   AuthenticatedDiagnosticsRoute: typeof AuthenticatedDiagnosticsRoute
@@ -592,6 +631,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedSetupRoute: typeof AuthenticatedSetupRoute
   AuthenticatedStoreRoute: typeof AuthenticatedStoreRoute
   AuthenticatedTradersRoute: typeof AuthenticatedTradersRoute
+  AuthenticatedUsersRoute: typeof AuthenticatedUsersRoute
   AuthenticatedWarehouseRoute: typeof AuthenticatedWarehouseRoute
   AuthenticatedProductsProductIdRoute: typeof AuthenticatedProductsProductIdRoute
 }
@@ -600,6 +640,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedBolLabelsRoute: AuthenticatedBolLabelsRoute,
   AuthenticatedBundlesRoute: AuthenticatedBundlesRoute,
   AuthenticatedChannelsRoute: AuthenticatedChannelsRoute,
+  AuthenticatedChatRoute: AuthenticatedChatRoute,
   AuthenticatedComponentsRoute: AuthenticatedComponentsRoute,
   AuthenticatedDashboardRoute: AuthenticatedDashboardRoute,
   AuthenticatedDiagnosticsRoute: AuthenticatedDiagnosticsRoute,
@@ -619,6 +660,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedSetupRoute: AuthenticatedSetupRoute,
   AuthenticatedStoreRoute: AuthenticatedStoreRoute,
   AuthenticatedTradersRoute: AuthenticatedTradersRoute,
+  AuthenticatedUsersRoute: AuthenticatedUsersRoute,
   AuthenticatedWarehouseRoute: AuthenticatedWarehouseRoute,
   AuthenticatedProductsProductIdRoute: AuthenticatedProductsProductIdRoute,
 }

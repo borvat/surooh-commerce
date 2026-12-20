@@ -89,6 +89,33 @@ function HomePage() {
           </li>
         </ol>
       </Card>
+      <Card className="mt-6">
+        <h2 className="mb-3 font-semibold">تنبيهات اليوم واختصارات الأقسام</h2>
+        <div className="flex flex-wrap gap-2 text-sm">
+          <Link className="rounded-full border px-3 py-1" to="/mothers">
+            لازم مراجعة / صفر / إعادة طلب
+          </Link>
+          <Link className="rounded-full border px-3 py-1" to="/order-flow">
+            طلبات متأخرة وأكثر مبيعاً اليوم
+          </Link>
+          <Link className="rounded-full border px-3 py-1" to="/traders">
+            التجار
+          </Link>
+          <Link className="rounded-full border px-3 py-1" to="/finance">
+            المالية
+          </Link>
+          <Link className="rounded-full border px-3 py-1" to="/warehouse">
+            المستودع والجرد
+          </Link>
+          <Link className="rounded-full border px-3 py-1" to="/users">
+            الصلاحيات
+          </Link>
+          <Link className="rounded-full border px-3 py-1" to="/chat">
+            الدردشة
+          </Link>
+        </div>
+        <p className="mt-2 text-sm text-muted-foreground">منتجات صفر مخزون: {noStock}</p>
+      </Card>
       <div className="mt-6">
         <SharedNote />
       </div>

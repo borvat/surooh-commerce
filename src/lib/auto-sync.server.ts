@@ -96,19 +96,32 @@ export async function syncChannelNow(
     const token = await loadToken(channelId);
     const { data: knownOrders } = await supabaseAdmin
       .from("bol_readonly_records" as never)
-      .select("external_id, amount_cents")
+      .select("external_id, amount_cents, raw")
       .eq("channel_id", channelId)
       .eq("kind", "order")
       .not("amount_cents", "is", null)
+      .order("occurred_at", { ascending: false, nullsFirst: false })
       .limit(1000);
+    type KnownOrder = {
+      external_id: string;
+      amount_cents: number;
+      raw?: { orderItems?: unknown[] } | null;
+    };
+    const knownRows = (knownOrders ?? []) as KnownOrder[];
     const knownOrderAmounts = new Map<string, number>(
-      ((knownOrders ?? []) as { external_id: string; amount_cents: number }[]).map((r) => [
-        r.external_id,
-        r.amount_cents,
-      ]),
+      knownRows.map((r) => [r.external_id, r.amount_cents]),
+    );
+    // Stored detail items, so a sync skipping detail fetch never
+    // overwrites priced raw with the bare list payload (best-sellers
+    // lost their values/ranks that way, Sam 2026-12-20).
+    const knownOrderItems = new Map<string, unknown[]>(
+      knownRows
+        .filter((r) => r.raw?.orderItems?.length)
+        .map((r) => [r.external_id, r.raw!.orderItems!]),
     );
     const pull = await pullBolMcpReadonly(token, fetch, knownOrderAmounts, {
       full: trigger !== "auto" && trigger !== "cron",
+      knownOrderItems,
     });
     const readonlyErrors = [...pull.errors];
 

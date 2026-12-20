@@ -77,9 +77,10 @@ async function loadHome() {
         fetchAll(() =>
           db
             .from("bol_readonly_records")
-            .select("status,amount_cents,occurred_at,raw")
+            .select("external_id,status,amount_cents,occurred_at,raw")
             .eq("kind", "order")
-            .order("occurred_at", { ascending: false, nullsFirst: false }),
+            .order("occurred_at", { ascending: false, nullsFirst: false })
+            .order("external_id", { ascending: true }),
         ),
       ) as Promise<BolOrderRecord[]>,
       safe(
@@ -186,14 +187,36 @@ function HomePage() {
         )
       : 0;
 
+  // Aggregate by MOTHER before ranking: one mother sells through
+  // many EANs/children, and ranking per EAN split her quantity and
+  // could show the same mother twice in the top 5 (scrambled list).
+  const bestByMother = new Map<
+    string,
+    { motherId: string; quantity: number; amountCents: number; ean: string; title: string | null }
+  >();
+  for (const b of bol.todayItems) {
+    const motherId = childByEan.get(b.ean)?.mother_id ?? b.ean;
+    const cur = bestByMother.get(motherId) ?? {
+      motherId,
+      quantity: 0,
+      amountCents: 0,
+      ean: b.ean,
+      title: b.title,
+    };
+    cur.quantity += b.quantity;
+    cur.amountCents += b.amountCents;
+    if (!cur.title && b.title) cur.title = b.title;
+    bestByMother.set(motherId, cur);
+  }
   const bestAgg = hasBol
-    ? bol.bestToday.map((b) => ({
-        motherId: childByEan.get(b.ean)?.mother_id ?? b.ean,
-        quantity: b.quantity,
-        amountCents: b.amountCents,
-        ean: b.ean,
-        title: b.title,
-      }))
+    ? [...bestByMother.values()]
+        .sort(
+          (a, b) =>
+            b.quantity - a.quantity ||
+            b.amountCents - a.amountCents ||
+            String(a.motherId).localeCompare(String(b.motherId)),
+        )
+        .slice(0, 5)
     : aggregateByMother(
         lines
           .filter((l) => new Date(l.created_at) >= start)

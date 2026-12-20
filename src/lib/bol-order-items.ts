@@ -18,10 +18,16 @@ export type BolOrderItem = {
 export const effectiveQty = (i: BolOrderItem): number =>
   Math.max(0, Math.trunc(i.quantity ?? 1) - Math.trunc(i.quantityCancelled ?? 0));
 
-/** Line amount in cents: bol totalPrice when present, else unitPrice × qty. */
+/** Line amount in cents: bol totalPrice when present, else unitPrice × qty.
+ * Partially cancelled lines: totalPrice is the pre-cancellation line
+ * total, so unitPrice × effective qty wins when both are known —
+ * otherwise best-seller value kept counting cancelled pieces. */
 export function bolLineAmountCents(i: BolOrderItem): number {
   const qty = effectiveQty(i);
   if (qty === 0) return 0;
+  const cancelled = Math.trunc(i.quantityCancelled ?? 0);
+  if (cancelled > 0 && typeof i.unitPrice === "number" && Number.isFinite(i.unitPrice))
+    return Math.round(i.unitPrice * 100) * qty;
   if (typeof i.totalPrice === "number" && Number.isFinite(i.totalPrice))
     return Math.round(i.totalPrice * 100);
   if (typeof i.unitPrice === "number" && Number.isFinite(i.unitPrice))

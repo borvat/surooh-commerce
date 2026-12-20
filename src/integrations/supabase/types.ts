@@ -234,19 +234,24 @@ export type Database = {
           channel_id: string;
           external_id: string;
           id: string;
+          inventory_note: string | null;
+          inventory_status: string | null;
           kind: string;
           occurred_at: string | null;
           organization_id: string;
           raw: NonNullable<Json>;
           status: string | null;
           synced_at: string;
+          project_retail_order: string | null;
         };
-        ComputedFields: never;
+        ComputedFields: "project_retail_order";
         Insert: {
           amount_cents?: number | null;
           channel_id: string;
           external_id: string;
           id?: string;
+          inventory_note?: string | null;
+          inventory_status?: string | null;
           kind: string;
           occurred_at?: string | null;
           organization_id: string;
@@ -259,6 +264,8 @@ export type Database = {
           channel_id?: string;
           external_id?: string;
           id?: string;
+          inventory_note?: string | null;
+          inventory_status?: string | null;
           kind?: string;
           occurred_at?: string | null;
           organization_id?: string;
@@ -2543,6 +2550,7 @@ export type Database = {
       order_workflow_lines: {
         Row: {
           amount_cents: number;
+          cancelled_units: number;
           child_id: string | null;
           color: string | null;
           created_at: string;
@@ -2572,6 +2580,7 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           amount_cents?: number;
+          cancelled_units?: number;
           child_id?: string | null;
           color?: string | null;
           created_at?: string;
@@ -2600,6 +2609,7 @@ export type Database = {
         };
         Update: {
           amount_cents?: number;
+          cancelled_units?: number;
           child_id?: string | null;
           color?: string | null;
           created_at?: string;
@@ -3720,6 +3730,65 @@ export type Database = {
           },
         ];
       };
+      return_inspections: {
+        Row: {
+          actor: string;
+          created_at: string;
+          id: string;
+          organization_id: string;
+          outcome: string;
+          quantity: number;
+          record_id: string;
+          return_item: string;
+          workflow_line_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          actor?: string;
+          created_at?: string;
+          id?: string;
+          organization_id: string;
+          outcome: string;
+          quantity: number;
+          record_id: string;
+          return_item: string;
+          workflow_line_id: string;
+        };
+        Update: {
+          actor?: string;
+          created_at?: string;
+          id?: string;
+          organization_id?: string;
+          outcome?: string;
+          quantity?: number;
+          record_id?: string;
+          return_item?: string;
+          workflow_line_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "return_inspections_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "return_inspections_record_id_fkey";
+            columns: ["record_id"];
+            isOneToOne: false;
+            referencedRelation: "bol_readonly_records";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "return_inspections_workflow_line_id_fkey";
+            columns: ["workflow_line_id"];
+            isOneToOne: false;
+            referencedRelation: "order_workflow_lines";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       return_lines: {
         Row: {
           component_id: string;
@@ -3933,6 +4002,7 @@ export type Database = {
           external_account_ref: string | null;
           iban: string | null;
           id: string;
+          inventory_from: string;
           is_demo: boolean;
           kvk_number: string | null;
           last_auto_sync_at: string | null;
@@ -3991,6 +4061,7 @@ export type Database = {
           external_account_ref?: string | null;
           iban?: string | null;
           id?: string;
+          inventory_from?: string;
           is_demo?: boolean;
           kvk_number?: string | null;
           last_auto_sync_at?: string | null;
@@ -4048,6 +4119,7 @@ export type Database = {
           external_account_ref?: string | null;
           iban?: string | null;
           id?: string;
+          inventory_from?: string;
           is_demo?: boolean;
           kvk_number?: string | null;
           last_auto_sync_at?: string | null;
@@ -5320,6 +5392,10 @@ export type Database = {
         Args: { _apply?: boolean; _rows: Json };
         Returns: Json;
       };
+      inspect_retail_return: {
+        Args: { _item: string; _outcome: string; _record: string };
+        Returns: string;
+      };
       institution_action: {
         Args: {
           _approve?: boolean;
@@ -5410,6 +5486,15 @@ export type Database = {
         };
         Returns: number;
       };
+      project_retail_order: {
+        Args: {
+          _r: Omit<
+            Database["public"]["Tables"]["bol_readonly_records"]["Row"],
+            Database["public"]["Tables"]["bol_readonly_records"]["ComputedFields"]
+          >;
+        };
+        Returns: string;
+      };
       receive_goods: {
         Args: { _lines: Json; _location: string; _po: string };
         Returns: string;
@@ -5421,6 +5506,10 @@ export type Database = {
       };
       reset_product_attribute: {
         Args: { _key: string; _product_id: string };
+        Returns: undefined;
+      };
+      retry_retail_reservation: {
+        Args: { _org: string; _record: string };
         Returns: undefined;
       };
       run_acceptance_test: { Args: Record<PropertyKey, never>; Returns: Json };
@@ -5516,6 +5605,10 @@ export type Database = {
       };
       set_store_profile: {
         Args: { _channel_id: string; _profile: Json };
+        Returns: undefined;
+      };
+      shipping_details: {
+        Args: { _options: Json; _order: string; _org: string };
         Returns: undefined;
       };
       unmerge_listing: { Args: { _listing_id: string }; Returns: string };

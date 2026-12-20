@@ -68,6 +68,16 @@ async function markCred(channelId: string, status: string, err: string | null) {
     .eq("channel_id", channelId);
 }
 
+/** Set channel status via service role (RPC required admin; owner was rejected silently). */
+async function setChannelStatus(channelId: string, status: string, message: string) {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { error } = await supabaseAdmin
+    .from("sales_channels")
+    .update({ status, last_sync_message: message } as never)
+    .eq("id", channelId);
+  if (error) throw new Error(error.message);
+}
+
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export const saveBolCredentials = createServerFn({ method: "POST" })
@@ -101,20 +111,12 @@ export const saveBolCredentials = createServerFn({ method: "POST" })
     try {
       await bolToken(data.clientId, data.clientSecret);
       await markCred(ch.id, "verified", null);
-      await context.supabase.rpc("set_channel_status", {
-        _channel_id: ch.id,
-        _status: "connected",
-        _message: "",
-      });
+      await setChannelStatus(ch.id, "connected", "");
       await supabaseAdmin.from("sales_channels").update({ is_demo: false }).eq("id", ch.id);
       return { ok: true as const };
     } catch (e) {
       await markCred(ch.id, "error", msg(e));
-      await context.supabase.rpc("set_channel_status", {
-        _channel_id: ch.id,
-        _status: "error",
-        _message: msg(e),
-      });
+      await setChannelStatus(ch.id, "error", msg(e));
       return { ok: false as const, error: msg(e) };
     }
   });
@@ -129,11 +131,7 @@ export const startBolImport = createServerFn({ method: "POST" })
       const token = await loadToken(data.channelId);
       return { processId: await startOfferExport(token) };
     } catch (e) {
-      await context.supabase.rpc("set_channel_status", {
-        _channel_id: data.channelId,
-        _status: "error",
-        _message: msg(e),
-      });
+      await setChannelStatus(data.channelId, "error", msg(e));
       throw e;
     }
   });

@@ -39,6 +39,7 @@ import {
   syncBolAttributes,
   type ImportSummary,
 } from "@/lib/bol.functions";
+import { isBolConnected } from "@/lib/bol-connect";
 import { usePermissions } from "@/lib/auth";
 import { fmtDate } from "@/components/app/ui-bits";
 import { Card, Tag } from "@/components/app/page";
@@ -417,7 +418,7 @@ export function AccountCards({ compact = false }: { compact?: boolean }) {
         {channels.map((c, i) => {
           const cred = (creds.data ?? []).find((x) => x.channel_id === c.id);
           const count = listings.filter((l) => l.channel_id === c.id).length;
-          const connected = c.status === "connected" && cred?.status === "verified";
+          const connected = isBolConnected(c.status, cred?.status);
           const s = summary[c.id];
           const label = c.retailer_name ?? `bol.com الحساب ${i + 1}`;
           const info = (c.retailer_info ?? {}) as {

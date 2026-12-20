@@ -22,3 +22,11 @@ export function pickSameValueTestOffer<T extends TestListing>(rows: T[]): T | nu
   );
   return ok.find((r) => r.bol_stock === 0) ?? ok[0] ?? null;
 }
+
+/** Verified credentials mean connected, even if channel status lagged behind. */
+export function isBolConnected(
+  channelStatus: string | null | undefined,
+  credStatus: string | null | undefined,
+): boolean {
+  return credStatus === "verified" || channelStatus === "connected";
+}

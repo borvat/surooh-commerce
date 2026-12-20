@@ -199,15 +199,21 @@ export async function pullBolMcpReadonly(
         // List items carry no unitPrice/title; detail does. Newest first.
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const detailed = new Map<string, any>();
-        // Detail only for orders we have no stored amount for yet —
-        // refetching 300 details every minute made each run outlast
-        // its interval and look hung (Sam 2026-12-20).
+        // Detail only for orders with no priced items anywhere:
+        // unknown amount, or stored raw already erased to the bare
+        // list payload by the pre-fix sync (amount known, items
+        // unpriced — best-seller values stay lost until refetched,
+        // newest first so today's orders recover first). Refetching
+        // every detail every minute made runs outlast their interval.
         const need = unique
-          .filter(
-            ({ o }) =>
-              bolOrderAmountCents(o.orderItems) == null &&
-              !knownOrderAmounts.has(String(o.orderId)),
-          )
+          .filter(({ o }) => {
+            if (bolOrderAmountCents(o.orderItems) != null) return false;
+            const id = String(o.orderId);
+            if (!knownOrderAmounts.has(id)) return true;
+            const known = opts.knownOrderItems?.get(id) as
+              Parameters<typeof bolOrderAmountCents>[0] | undefined;
+            return bolOrderAmountCents(known) == null;
+          })
           .slice(0, 50);
         for (let i = 0; i < need.length; i += 2) {
           await Promise.all(

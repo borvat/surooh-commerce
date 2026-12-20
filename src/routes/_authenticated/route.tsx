@@ -20,6 +20,7 @@ const NAV = [
   { to: "/store", label: "تسجيل المتجر", Icon: Store },
   { to: "/dashboard", label: "الرئيسية", Icon: Home },
   { to: "/products", label: "منتجات bol", Icon: Package },
+  { to: "/mothers", label: "المنتجات والأمّيات", Icon: Boxes },
   { to: "/review", label: "مراجعة المنتجات", Icon: ScanSearch },
   { to: "/bundles", label: "البندلات / Sets", Icon: Layers },
   { to: "/components", label: "المخزون", Icon: Boxes },

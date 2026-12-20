@@ -238,48 +238,33 @@ export type OfferChange = {
   stock?: number | undefined;
 };
 
-/** Global kill switch: bol.com is READ-ONLY until the owner explicitly enables writes in a later release. */
-export const BOL_WRITE_ENABLED = false as boolean;
-export function assertBolWritesEnabled() {
-  if (!BOL_WRITE_ENABLED) throw new Error("وضع القراءة فقط — لا يُرسل أي تعديل إلى bol.com حالياً");
+/**
+ * Env kill switch (Sam approved 2026-12-20, stock-only first):
+ * writes run ONLY when BOL_WRITE_ENABLED=true in the server environment,
+ * and ONLY stock changes are allowed. Price/reference/forSale stay blocked
+ * in code until a later explicit approval. Unset/false = read-only.
+ */
+export function bolWritesEnabled(env: Record<string, string | undefined> = process.env): boolean {
+  return env["BOL_WRITE_ENABLED"] === "true";
+}
+export function assertBolWritesEnabled(ch?: OfferChange) {
+  if (!bolWritesEnabled())
+    throw new Error("وضع القراءة فقط — BOL_WRITE_ENABLED ليست true، لا يُرسل أي تعديل إلى bol.com");
+  if (ch && (ch.price !== undefined || ch.reference !== undefined || ch.forSale !== undefined))
+    throw new Error("كتابة bol مفعّلة للمخزون فقط — السعر والمرجع وحالة البيع ما زالت مقفلة");
+  if (ch && ch.stock === undefined)
+    throw new Error("كتابة bol مفعّلة للمخزون فقط — لا تغيير مخزون في الطلب");
 }
 
-/** Send owner edits to bol.com. Blocked while BOL_WRITE_ENABLED is false. */
+/** Send a stock-only change to bol.com. Blocked unless env kill switch is true. */
 export async function updateOffer(token: string, offerId: string, ch: OfferChange) {
-  assertBolWritesEnabled();
+  assertBolWritesEnabled(ch);
   const id = encodeURIComponent(offerId);
-  const sent: string[] = [];
-  if (ch.reference !== undefined || ch.forSale !== undefined) {
-    const raw = JSON.parse(await call(token, `/retailer/offers/${id}`)) as {
-      reference?: string;
-      onHoldByRetailer?: boolean;
-      unknownProductTitle?: string;
-      fulfilment?: Record<string, unknown>;
-    };
-    const body: Record<string, unknown> = {
-      reference: ch.reference ?? raw.reference ?? "",
-      onHoldByRetailer: ch.forSale !== undefined ? !ch.forSale : !!raw.onHoldByRetailer,
-      fulfilment: raw.fulfilment ?? { method: "FBR" },
-    };
-    if (raw.unknownProductTitle) body["unknownProductTitle"] = raw.unknownProductTitle;
-    await call(token, `/retailer/offers/${id}`, { method: "PUT", body: JSON.stringify(body) });
-    sent.push("offer");
-  }
-  if (ch.price !== undefined) {
-    await call(token, `/retailer/offers/${id}/price`, {
-      method: "PUT",
-      body: JSON.stringify({ pricing: { bundlePrices: [{ quantity: 1, unitPrice: ch.price }] } }),
-    });
-    sent.push("price");
-  }
-  if (ch.stock !== undefined) {
-    await call(token, `/retailer/offers/${id}/stock`, {
-      method: "PUT",
-      body: JSON.stringify({ amount: ch.stock, managedByRetailer: true }),
-    });
-    sent.push("stock");
-  }
-  return sent;
+  await call(token, `/retailer/offers/${id}/stock`, {
+    method: "PUT",
+    body: JSON.stringify({ amount: ch.stock, managedByRetailer: true }),
+  });
+  return ["stock"];
 }
 
 /** Colour / pieces per package / box contents from bol's catalog, or null when bol has no catalog entry. */

@@ -761,30 +761,45 @@ export type Database = {
       chat_messages: {
         Row: {
           body: string;
+          channel_id: string | null;
           created_at: string;
           id: string;
+          order_reference: string | null;
           organization_id: string;
           sender_email: string | null;
           sender_id: string | null;
+          seq: number;
+          source: string | null;
+          system_key: string | null;
           thread_id: string;
         };
         ComputedFields: never;
         Insert: {
           body: string;
+          channel_id?: string | null;
           created_at?: string;
           id?: string;
+          order_reference?: string | null;
           organization_id: string;
           sender_email?: string | null;
           sender_id?: string | null;
+          seq?: never;
+          source?: string | null;
+          system_key?: string | null;
           thread_id: string;
         };
         Update: {
           body?: string;
+          channel_id?: string | null;
           created_at?: string;
           id?: string;
+          order_reference?: string | null;
           organization_id?: string;
           sender_email?: string | null;
           sender_id?: string | null;
+          seq?: never;
+          source?: string | null;
+          system_key?: string | null;
           thread_id?: string;
         };
         Relationships: [
@@ -799,6 +814,57 @@ export type Database = {
             foreignKeyName: "chat_messages_thread_id_fkey";
             columns: ["thread_id"];
             isOneToOne: false;
+            referencedRelation: "chat_inbox";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "chat_messages_thread_id_fkey";
+            columns: ["thread_id"];
+            isOneToOne: false;
+            referencedRelation: "chat_threads";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      chat_reads: {
+        Row: {
+          organization_id: string;
+          thread_id: string;
+          through_seq: number;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          organization_id: string;
+          thread_id: string;
+          through_seq: number;
+          user_id: string;
+        };
+        Update: {
+          organization_id?: string;
+          thread_id?: string;
+          through_seq?: number;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "chat_reads_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "chat_reads_thread_id_fkey";
+            columns: ["thread_id"];
+            isOneToOne: false;
+            referencedRelation: "chat_inbox";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "chat_reads_thread_id_fkey";
+            columns: ["thread_id"];
+            isOneToOne: false;
             referencedRelation: "chat_threads";
             referencedColumns: ["id"];
           },
@@ -811,7 +877,11 @@ export type Database = {
           id: string;
           kind: string;
           organization_id: string;
+          pinned_id: string | null;
+          system_topic: string | null;
           title: string;
+          user_a: string | null;
+          user_b: string | null;
         };
         ComputedFields: never;
         Insert: {
@@ -820,7 +890,11 @@ export type Database = {
           id?: string;
           kind?: string;
           organization_id: string;
+          pinned_id?: string | null;
+          system_topic?: string | null;
           title: string;
+          user_a?: string | null;
+          user_b?: string | null;
         };
         Update: {
           created_at?: string;
@@ -828,7 +902,11 @@ export type Database = {
           id?: string;
           kind?: string;
           organization_id?: string;
+          pinned_id?: string | null;
+          system_topic?: string | null;
           title?: string;
+          user_a?: string | null;
+          user_b?: string | null;
         };
         Relationships: [
           {
@@ -836,6 +914,13 @@ export type Database = {
             columns: ["organization_id"];
             isOneToOne: false;
             referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "chat_threads_pinned_id_fkey";
+            columns: ["pinned_id"];
+            isOneToOne: false;
+            referencedRelation: "chat_messages";
             referencedColumns: ["id"];
           },
         ];
@@ -5482,6 +5567,59 @@ export type Database = {
           },
         ];
       };
+      chat_contacts: {
+        Row: {
+          last_seen_at: string | null;
+          name: string | null;
+          organization_id: string | null;
+          role: Database["public"]["Enums"]["app_role"] | null;
+          user_id: string | null;
+        };
+        ComputedFields: never;
+        Relationships: [
+          {
+            foreignKeyName: "organization_members_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      chat_inbox: {
+        Row: {
+          body: string | null;
+          created_at: string | null;
+          id: string | null;
+          kind: string | null;
+          last_at: string | null;
+          organization_id: string | null;
+          pinned_id: string | null;
+          seq: number | null;
+          system_topic: string | null;
+          title: string | null;
+          unread: number | null;
+          user_a: string | null;
+          user_b: string | null;
+        };
+        ComputedFields: never;
+        Relationships: [
+          {
+            foreignKeyName: "chat_threads_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "chat_threads_pinned_id_fkey";
+            columns: ["pinned_id"];
+            isOneToOne: false;
+            referencedRelation: "chat_messages";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       company_directory: {
         Row: {
           created_at: string | null;
@@ -5827,6 +5965,10 @@ export type Database = {
           updated_at: string;
         }[];
       };
+      chat_action: {
+        Args: { _data: Json; _event: string; _org: string };
+        Returns: string;
+      };
       choose_company: { Args: { _org: string }; Returns: undefined };
       claim_channel_sync: {
         Args: { _channel_id: string; _trigger: string };
@@ -5912,6 +6054,10 @@ export type Database = {
         Returns: string;
       };
       is_org_member: { Args: { _org: string }; Returns: boolean };
+      may_read_thread: {
+        Args: { _org: string; _thread: string };
+        Returns: boolean;
+      };
       merge_product_records: {
         Args: {
           _keep_target?: boolean;

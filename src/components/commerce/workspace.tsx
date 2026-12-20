@@ -1,3 +1,4 @@
+import { useInbox } from "@/lib/chat";
 import { urlProps } from "./ui-tools";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
@@ -105,6 +106,7 @@ export function Workspace({ children, tools }: { children: ReactNode; tools: Ent
   const { data: me } = useMe();
   const { routeAllowed, allowed, isAdmin } = usePermissions();
   const { catalog, mothers, parts, offers } = useCatalog();
+  const { unread } = useInbox();
   const loaded = mothers.data && parts.data && offers.data;
   const navigate = useNavigate();
   const client = useQueryClient();
@@ -329,7 +331,9 @@ export function Workspace({ children, tools }: { children: ReactNode; tools: Ent
                 onClick={() => show("bell")}
               >
                 <Bell size={20} />
-                {loaded && review + zero + reorder > 0 && <i className="ping" />}
+                {((loaded && allowed("المنتجات") && review + zero + reorder > 0) || !!unread) && (
+                  <i className="ping" />
+                )}
               </IconBtn>
               <IconBtn
                 title="المساعدة"
@@ -424,6 +428,11 @@ export function Workspace({ children, tools }: { children: ReactNode; tools: Ent
             {menu === "bell" && (
               <div className="popover">
                 <b>تنبيهات تحتاج مراجعة</b>
+                {allowed("الدردشة") && (
+                  <Jump href={unread ? "/chat?filter=unread" : "/chat"}>
+                    رسائل غير مقروءة <strong>{unread ?? "—"}</strong>
+                  </Jump>
+                )}
                 {allowed("المنتجات") ? (
                   <>
                     <Jump href="/mothers?filter=review">
@@ -438,7 +447,7 @@ export function Workspace({ children, tools }: { children: ReactNode; tools: Ent
                     <Jump href="/mothers?filter=alerts">عرض جميع التنبيهات</Jump>
                   </>
                 ) : (
-                  <span>لا توجد تنبيهات متاحة</span>
+                  !allowed("الدردشة") && <span>لا توجد تنبيهات متاحة</span>
                 )}
               </div>
             )}

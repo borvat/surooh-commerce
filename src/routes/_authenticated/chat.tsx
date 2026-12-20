@@ -1,180 +1,198 @@
 import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { Bell, CheckCheck, Megaphone, MessagesSquare, Plus, Users } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { Page, Card, Tag } from "@/components/app/page";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { useMe } from "@/lib/auth";
-
-const db = supabase as unknown as {
-  rpc: (n: string) => Promise<{ data: string | null; error: { message: string } | null }>;
-  from: (t: string) => any; // eslint-disable-line @typescript-eslint/no-explicit-any
-};
-type Row = any; // eslint-disable-line @typescript-eslint/no-explicit-any
+import { useMe, usePermissions } from "@/lib/auth";
+import { useFilters } from "@/lib/commerce-ui";
+import { useSource } from "@/lib/commerce-queries";
+import { chatTime, identify, useInbox } from "@/lib/chat";
+import { Btn, EmptyState, IconBtn, SearchBox, SourceHealth, Stat } from "@/components/commerce/kit";
+import { ChatRoom, ChatAvatar } from "@/components/commerce/chat-room";
+import { NewChat } from "@/components/commerce/chat-editor";
 
 export const Route = createFileRoute("/_authenticated/chat")({
-  head: () => ({ meta: [{ title: "الدردشة ورسائل الإدارة · QNAN" }] }),
+  head: () => ({ meta: [{ title: "الدردشة والرسائل · منصتي" }] }),
   component: ChatPage,
 });
-
 function ChatPage() {
-  const qc = useQueryClient();
-  const me = useMe();
-  const [threadId, setThreadId] = useState<string | null>(null);
-  const [title, setTitle] = useState("");
-  const [kind, setKind] = useState("team");
-  const [body, setBody] = useState("");
-  const [search, setSearch] = useState("");
-  const q = useQuery({
-    queryKey: ["chat"],
-    refetchInterval: 15000,
-    queryFn: async () => {
-      const { data: orgId, error } = await db.rpc("current_org_id");
-      if (error) throw new Error(error.message);
-      const [t, m] = await Promise.all([
-        db
-          .from("chat_threads")
-          .select("*")
-          .eq("organization_id", orgId)
-          .order("created_at", { ascending: false }),
-        db
-          .from("chat_messages")
-          .select("*")
-          .eq("organization_id", orgId)
-          .order("created_at")
-          .limit(1000),
-      ]);
-      if (t.error) throw new Error(t.error.message);
-      return {
-        orgId: orgId as string,
-        threads: (t.data ?? []) as Row[],
-        messages: (m.data ?? []) as Row[],
-      };
-    },
-  });
-  const run = useMutation({
-    mutationFn: async (fn: () => Promise<void>) => fn(),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["chat"] }),
-    onError: (e: Error) => toast.error(e.message),
-  });
-  const threads = (q.data?.threads ?? []).filter(
-    (t) => !search || t.title.toLowerCase().includes(search.toLowerCase()),
+  const { data: me } = useMe();
+  const { isAdmin } = usePermissions();
+  const { inbox, threads, unread } = useInbox(7000);
+  const directory = useSource("chat-contacts", () =>
+    supabase.from("chat_contacts").select("*").eq("organization_id", me!.orgId).order("user_id"),
   );
-  const active = threadId ?? threads[0]?.id;
-  const messages = (q.data?.messages ?? []).filter((m) => m.thread_id === active);
+  const contacts = directory.data ?? [];
+  const others = contacts.filter((c) => c.user_id !== me?.id);
+  const f = useFilters();
+  const [newChat, launch] = useState("");
+  const id = f.get("thread");
+  const filter = f.get("filter", "all");
+  const search = f.get("search").trim().toLowerCase();
+  const items = threads.map((t) => ({ thread: t, ...identify(t, me!.id, contacts) }));
+  const shown = items.filter(({ thread: t, name, contact, info }) => {
+    if (search && ![name, info, t.body ?? ""].join(" ").toLowerCase().includes(search))
+      return false;
+    if (filter === "unread") return !!t.unread;
+    if (filter === "warehouse") return contact?.role === "warehouse";
+    if (filter === "staff")
+      return contact?.role === "ops" || contact?.role === "admin" || contact?.role === "owner";
+    return filter === "all" || filter === t.kind;
+  });
+  const current = id ? threads.find((t) => t.id === id) : shown[0]?.thread;
+  const pinned = threads.find((t) => t.pinned_id);
+  const select = (key: string) => () =>
+    f.update({ filter: key === "all" ? "" : key, thread: "", search: "" });
+  const choose = (key: string) => {
+    launch("");
+    f.update({ thread: key, filter: "", search: "" }, false);
+  };
+  const count = (kind: string) => inbox.data?.filter((t) => t.kind === kind).length ?? "—";
+  const options = [
+    ["all", "الكل"],
+    ["warehouse", "المستودع"],
+    ["staff", "المشرف والبائعين"],
+    ["admin", "رسائل الإدارة"],
+    ["notification", "إشعارات الطلبات والتنبيهات"],
+  ];
   return (
-    <Page
-      title="الدردشة ورسائل الإدارة"
-      intro="محادثات المشرف والبائعين والمستودع، رسائل إدارة عامة وإشعارات."
-    >
-      <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
-        <Card>
-          <Input
-            placeholder="بحث بالمحادثات"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-          <div className="mt-3 grid gap-2">
-            <Input
-              placeholder="عنوان محادثة جديدة"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
+    <div className="stack">
+      <SourceHealth sources={[inbox, directory]} />
+      <div className="stats">
+        <Stat
+          title="إجمالي المحادثات"
+          value={inbox.data?.length ?? "—"}
+          icon={MessagesSquare}
+          foot="محادثات الشركة"
+          onClick={select("all")}
+        />
+        <Stat
+          title="رسائل غير مقروءة"
+          value={unread ?? "—"}
+          icon={CheckCheck}
+          color="green"
+          foot="تحتاج متابعة"
+          onClick={select("unread")}
+          active={filter === "unread"}
+        />
+        <Stat
+          title="رسائل الإدارة العامة"
+          value={count("admin")}
+          icon={Megaphone}
+          color="amber"
+          foot="محادثات الإدارة"
+          onClick={select("admin")}
+          active={filter === "admin"}
+        />
+        <Stat
+          title="إشعارات الطلبات"
+          value={
+            inbox.data
+              ? threads
+                  .filter((t) => t.kind === "notification")
+                  .reduce((n, t) => n + (t.unread ?? 0), 0)
+              : "—"
+          }
+          icon={Bell}
+          color="red"
+          foot="تنبيهات جديدة"
+          onClick={select("notification")}
+          active={filter === "notification"}
+        />
+        <Stat
+          title="جهات الاتصال"
+          value={directory.data ? others.length : "—"}
+          icon={Users}
+          color="violet"
+          foot="أعضاء نشطون"
+          onClick={() => launch("direct")}
+        />
+      </div>
+      <div className={`chat-grid${id ? " chatting" : ""}`}>
+        <section className="panel chat-list">
+          <div className="chat-search">
+            <IconBtn title="بدء محادثة" onClick={() => launch("direct")}>
+              <Plus size={19} />
+            </IconBtn>
+            <SearchBox
+              label="ابحث بالمحادثات…"
+              value={f.get("search")}
+              change={(search) => f.update({ search, thread: "" })}
             />
-            <select
-              className="rounded-md border px-2 py-2"
-              value={kind}
-              onChange={(e) => setKind(e.target.value)}
-            >
-              <option value="team">فريق</option>
-              <option value="admin">رسالة إدارة</option>
-              <option value="notification">إشعارات</option>
-            </select>
-            <Button
-              onClick={() =>
-                run.mutate(async () => {
-                  const { data, error } = await db
-                    .from("chat_threads")
-                    .insert({
-                      organization_id: q.data!.orgId,
-                      title,
-                      kind,
-                      created_by: me.data?.id,
-                    })
-                    .select("*")
-                    .single();
-                  if (error) throw new Error(error.message);
-                  setThreadId(data.id);
-                  setTitle("");
-                })
-              }
-            >
-              إنشاء
-            </Button>
           </div>
-          <div className="mt-4 grid gap-1">
-            {threads.map((t) => (
-              <button
-                key={t.id}
-                onClick={() => setThreadId(t.id)}
-                className={`rounded-md px-3 py-2 text-start ${active === t.id ? "bg-accent" : ""}`}
-              >
-                {t.title}{" "}
-                <Tag>
-                  {t.kind === "admin" ? "إدارة" : t.kind === "notification" ? "إشعار" : "فريق"}
-                </Tag>
+          <div className="chips">
+            {options.map(([key, label]) => (
+              <button type="button" key={key} aria-pressed={filter === key} onClick={select(key!)}>
+                {label}
+                {key === "all" && <b>{inbox.data?.length ?? "—"}</b>}
               </button>
             ))}
-            {threads.length === 0 && (
-              <p className="text-sm text-muted-foreground">لا محادثات بعد</p>
-            )}
           </div>
-        </Card>
-        <Card>
-          <div className="grid max-h-[55vh] gap-2 overflow-y-auto">
-            {messages.map((m) => (
-              <div
-                key={m.id}
-                className={`max-w-[80%] rounded-xl px-3 py-2 ${m.sender_id === me.data?.id ? "ms-auto bg-primary text-primary-foreground" : "bg-muted"}`}
+          <div className="chat-threads">
+            {inbox.data && !shown.length && (
+              <EmptyState
+                action={
+                  <Btn
+                    onClick={() => launch(filter === "admin" && isAdmin ? "broadcast" : "direct")}
+                  >
+                    محادثة جديدة
+                  </Btn>
+                }
               >
-                <div className="text-xs opacity-70">
-                  {m.sender_email ?? ""} · {String(m.created_at).slice(0, 16)}
-                </div>
-                {m.body}
-              </div>
-            ))}
-            {messages.length === 0 && (
-              <p className="text-sm text-muted-foreground">اختر محادثة وابدأ</p>
+                {filter === "unread" ? "قرأت كل الرسائل" : "لا توجد محادثات مطابقة"}
+              </EmptyState>
             )}
+            {shown.map(({ thread: t, name, contact, info }) => (
+              <button
+                className="chat-preview"
+                key={t.id}
+                aria-pressed={t.id === current?.id}
+                onClick={() => f.update({ thread: t.id! }, false)}
+              >
+                <ChatAvatar name={name} contact={contact} thread={t} />
+                <span>
+                  <strong>{name}</strong>
+                  <small>{info}</small>
+                  <small>{t.body ?? "لا توجد رسائل بعد"}</small>
+                </span>
+                <span>
+                  <time>{chatTime(t.last_at)}</time>
+                  {!!t.unread && <b>{t.unread}</b>}
+                </span>
+              </button>
+            ))}
           </div>
-          <form
-            className="mt-4 flex gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!active || !body.trim()) return;
-              run.mutate(async () => {
-                const { error } = await db.from("chat_messages").insert({
-                  organization_id: q.data!.orgId,
-                  thread_id: active,
-                  sender_id: me.data?.id,
-                  sender_email: me.data?.email,
-                  body: body.trim(),
-                });
-                if (error) throw new Error(error.message);
-                setBody("");
-              });
-            }}
-          >
-            <Input
-              placeholder="اكتب رسالة…"
-              value={body}
-              onChange={(e) => setBody(e.target.value)}
-            />
-            <Button type="submit">إرسال</Button>
-          </form>
-        </Card>
+          <button className="text-btn" onClick={select("all")}>
+            عرض كل المحادثات
+          </button>
+        </section>
+        {current ? (
+          <ChatRoom
+            key={current.id}
+            opened={!!id}
+            thread={current}
+            contacts={contacts}
+            create={() => launch("direct")}
+            back={() => f.update({ thread: "" })}
+            pinned={pinned}
+          />
+        ) : (
+          <div className="panel chat-room">
+            <EmptyState
+              action={
+                <Btn variant="primary" onClick={() => launch("direct")}>
+                  <Plus size={17} />
+                  محادثة جديدة
+                </Btn>
+              }
+            >
+              {id ? "هذه المحادثة غير متاحة" : "اختر محادثة أو ابدأ رسالة مع فريقك"}
+            </EmptyState>
+          </div>
+        )}
       </div>
-    </Page>
+      {newChat && (
+        <NewChat defaultTab={newChat} contacts={others} close={() => launch("")} choose={choose} />
+      )}
+    </div>
   );
 }

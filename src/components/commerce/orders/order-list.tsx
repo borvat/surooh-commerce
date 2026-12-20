@@ -240,7 +240,19 @@ export function OrderList({ flow = false }: { flow?: boolean }) {
   return (
     <div className="stack">
       <SourceHealth sources={[...market.sources, shipments]} />
-      {!ready ? null : activeId ? (
+      {!ready ? null : get("returnId") ? (
+        <div className="stack">
+          <Jump className="text-btn" href="/orders">
+            كل الطلبات
+          </Jump>
+          <RetailRecords
+            key={get("returnId")}
+            returnId={get("returnId")}
+            shipments={shipments.data}
+            orders={records.data!}
+          />
+        </div>
+      ) : activeId ? (
         current ? (
           <OrderDetails order={current} lines={lines.data!} />
         ) : (

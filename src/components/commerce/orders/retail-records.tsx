@@ -11,7 +11,9 @@ type Entry = ReturnType<typeof returnView>[number];
 export function RetailRecords({
   orders,
   shipments,
+  returnId,
 }: {
+  returnId?: string;
   orders: RecordRow[];
   shipments: RecordRow[] | undefined;
 }) {
@@ -27,7 +29,7 @@ export function RetailRecords({
     () => supabase.from("bol_readonly_records").select("*").eq("kind", "invoice").order("id"),
     allowed("المالية"),
   );
-  const [kind, select] = useState("order");
+  const [kind, select] = useState(returnId ? "return" : "order");
   const [entry, choose] = useState<Entry | null>(null);
   const [outcome, setOutcome] = useState("");
   const change = useChange();
@@ -43,9 +45,9 @@ export function RetailRecords({
     return: "المرتجعات",
     invoice: "فواتير bol",
   };
-  const rows = [...(lists[kind] ?? [])].sort((a, b) =>
-    (b.occurred_at ?? b.synced_at).localeCompare(a.occurred_at ?? a.synced_at),
-  );
+  const rows = [...(lists[kind] ?? [])]
+    .filter((r) => !returnId || kind !== "return" || r.id === returnId)
+    .sort((a, b) => (b.occurred_at ?? b.synced_at).localeCompare(a.occurred_at ?? a.synced_at));
   const page = usePages(rows, kind, 6);
   const close = () => {
     choose(null);

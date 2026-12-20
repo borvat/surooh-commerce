@@ -30,6 +30,7 @@ import {
 } from "@/lib/inventory";
 import {
   saveBolCredentials,
+  testBolStockWriteSameValue,
   startBolImport,
   checkBolImport,
   importDemoOffers,
@@ -510,6 +511,7 @@ export function AccountCards({ compact = false }: { compact?: boolean }) {
                   <dd>{c.last_order_sync_at ? fmtDate(c.last_order_sync_at) : "لم يتم بعد"}</dd>
                 </dl>
               )}
+              {!compact && <InlineConnectForm channelId={c.id} label={`bol.com الحساب ${i + 1}`} />}
               {!compact && <CompanyDetails company={company} />}
               {c.status === "error" && c.last_sync_message && (
                 <p className="rounded bg-destructive/10 p-2 text-xs text-destructive" dir="ltr">
@@ -586,6 +588,74 @@ export function AccountCards({ compact = false }: { compact?: boolean }) {
       <ConnectDialog target={connect} onClose={() => setConnect(null)} />
       <CompanyDialog target={companyFor} onClose={() => setCompanyFor(null)} />
     </>
+  );
+}
+
+function InlineConnectForm({ channelId, label }: { channelId: string; label: string }) {
+  const qc = useQueryClient();
+  const save = useServerFn(saveBolCredentials);
+  const testWrite = useServerFn(testBolStockWriteSameValue);
+  const [cid, setCid] = useState("");
+  const [secret, setSecret] = useState("");
+  const m = useMutation({
+    mutationFn: () =>
+      save({ data: { channelId, clientId: cid.trim(), clientSecret: secret.trim() } }),
+    onSuccess: (r) => {
+      setCid("");
+      setSecret("");
+      qc.invalidateQueries();
+      if (r.ok) toast.success(`تم ربط ${label} بنجاح`);
+      else toast.error(`رفض bol.com بيانات الدخول: ${r.error}`);
+    },
+    onError: (e) => toast.error(errMsg(e)),
+  });
+  const t = useMutation({
+    mutationFn: () => testWrite({ data: { channelId } }),
+    onSuccess: (r) =>
+      r.ok
+        ? toast.success(`تجربة كتابة المخزون نجحت: ${r.stock} ← ${r.readBack} (نفس القيمة)`)
+        : toast.error(`قراءة التحقق مختلفة: ${r.stock} ← ${r.readBack}`),
+    onError: (e) => toast.error(errMsg(e)),
+  });
+  return (
+    <div className="grid gap-3 rounded-lg border p-3">
+      <div className="text-sm font-medium">
+        ربط {label} — Client ID / Secret من Partner Platform ← API
+      </div>
+      <F label="Client ID">
+        <Input
+          dir="ltr"
+          type="password"
+          autoComplete="off"
+          value={cid}
+          onChange={(e) => setCid(e.target.value)}
+        />
+      </F>
+      <F
+        label="Client Secret"
+        help="يُحفظ مشفّراً على الخادم (BOL_CREDENTIALS_KEY) ولن يظهر مرة أخرى."
+      >
+        <Input
+          dir="ltr"
+          type="password"
+          autoComplete="new-password"
+          value={secret}
+          onChange={(e) => setSecret(e.target.value)}
+        />
+      </F>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          size="lg"
+          disabled={cid.trim().length < 8 || secret.trim().length < 8 || m.isPending}
+          onClick={() => m.mutate()}
+        >
+          {m.isPending ? "جارٍ التحقق…" : "حفظ وربط"}
+        </Button>
+        <Button size="lg" variant="outline" disabled={t.isPending} onClick={() => t.mutate()}>
+          {t.isPending ? "جارٍ التجربة…" : "تجربة كتابة مخزون (نفس القيمة)"}
+        </Button>
+      </div>
+    </div>
   );
 }
 

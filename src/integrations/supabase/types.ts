@@ -278,6 +278,13 @@ export type Database = {
             foreignKeyName: "bol_readonly_records_channel_id_fkey";
             columns: ["channel_id"];
             isOneToOne: false;
+            referencedRelation: "channel_summary";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "bol_readonly_records_channel_id_fkey";
+            columns: ["channel_id"];
+            isOneToOne: false;
             referencedRelation: "sales_channels";
             referencedColumns: ["id"];
           },
@@ -468,6 +475,13 @@ export type Database = {
             foreignKeyName: "channel_credentials_channel_id_fkey";
             columns: ["channel_id"];
             isOneToOne: true;
+            referencedRelation: "channel_summary";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "channel_credentials_channel_id_fkey";
+            columns: ["channel_id"];
+            isOneToOne: true;
             referencedRelation: "sales_channels";
             referencedColumns: ["id"];
           },
@@ -607,6 +621,13 @@ export type Database = {
             foreignKeyName: "channel_listings_channel_id_fkey";
             columns: ["channel_id"];
             isOneToOne: false;
+            referencedRelation: "channel_summary";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "channel_listings_channel_id_fkey";
+            columns: ["channel_id"];
+            isOneToOne: false;
             referencedRelation: "sales_channels";
             referencedColumns: ["id"];
           },
@@ -714,6 +735,13 @@ export type Database = {
           trigger?: string;
         };
         Relationships: [
+          {
+            foreignKeyName: "channel_sync_runs_channel_id_fkey";
+            columns: ["channel_id"];
+            isOneToOne: false;
+            referencedRelation: "channel_summary";
+            referencedColumns: ["id"];
+          },
           {
             foreignKeyName: "channel_sync_runs_channel_id_fkey";
             columns: ["channel_id"];
@@ -843,6 +871,48 @@ export type Database = {
             foreignKeyName: "commerce_requests_organization_id_fkey";
             columns: ["organization_id"];
             isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      company_invoicing: {
+        Row: {
+          accent: string;
+          next_number: number;
+          organization_id: string;
+          prefix: string;
+          template: string;
+          thank_you: string | null;
+          updated_at: string;
+          vat_bps: number | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          accent?: string;
+          next_number?: number;
+          organization_id: string;
+          prefix?: string;
+          template?: string;
+          thank_you?: string | null;
+          updated_at?: string;
+          vat_bps?: number | null;
+        };
+        Update: {
+          accent?: string;
+          next_number?: number;
+          organization_id?: string;
+          prefix?: string;
+          template?: string;
+          thank_you?: string | null;
+          updated_at?: string;
+          vat_bps?: number | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "company_invoicing_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: true;
             referencedRelation: "organizations";
             referencedColumns: ["id"];
           },
@@ -1268,6 +1338,13 @@ export type Database = {
           updated_at?: string;
         };
         Relationships: [
+          {
+            foreignKeyName: "inventory_outbox_channel_id_fkey";
+            columns: ["channel_id"];
+            isOneToOne: false;
+            referencedRelation: "channel_summary";
+            referencedColumns: ["id"];
+          },
           {
             foreignKeyName: "inventory_outbox_channel_id_fkey";
             columns: ["channel_id"];
@@ -1727,6 +1804,13 @@ export type Database = {
             columns: ["bol_account_id"];
             isOneToOne: false;
             referencedRelation: "bol_accounts";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "mother_child_offers_channel_id_fkey";
+            columns: ["channel_id"];
+            isOneToOne: false;
+            referencedRelation: "channel_summary";
             referencedColumns: ["id"];
           },
           {
@@ -2535,6 +2619,13 @@ export type Database = {
             foreignKeyName: "order_workflow_channel_id_fkey";
             columns: ["channel_id"];
             isOneToOne: false;
+            referencedRelation: "channel_summary";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "order_workflow_channel_id_fkey";
+            columns: ["channel_id"];
+            isOneToOne: false;
             referencedRelation: "sales_channels";
             referencedColumns: ["id"];
           },
@@ -2731,6 +2822,13 @@ export type Database = {
           warehouse_id?: string;
         };
         Relationships: [
+          {
+            foreignKeyName: "orders_channel_id_fkey";
+            columns: ["channel_id"];
+            isOneToOne: false;
+            referencedRelation: "channel_summary";
+            referencedColumns: ["id"];
+          },
           {
             foreignKeyName: "orders_channel_id_fkey";
             columns: ["channel_id"];
@@ -4015,6 +4113,8 @@ export type Database = {
           logo_data: string | null;
           name: string;
           next_sync_at: string | null;
+          official_email: string | null;
+          onboarding_state: string;
           organization_id: string;
           postal_code: string | null;
           provider: string;
@@ -4023,11 +4123,13 @@ export type Database = {
           retailer_name: string | null;
           retailer_synced_at: string | null;
           returns_address: string | null;
+          setup_version: number;
           status: string;
           stock_buffer: number;
           stock_cap: number | null;
           store_description: string | null;
           store_name: string | null;
+          supervisor_id: string | null;
           sync_error: string | null;
           sync_failures: number;
           sync_interval_minutes: number;
@@ -4074,6 +4176,8 @@ export type Database = {
           logo_data?: string | null;
           name: string;
           next_sync_at?: string | null;
+          official_email?: string | null;
+          onboarding_state?: string;
           organization_id: string;
           postal_code?: string | null;
           provider?: string;
@@ -4082,11 +4186,13 @@ export type Database = {
           retailer_name?: string | null;
           retailer_synced_at?: string | null;
           returns_address?: string | null;
+          setup_version?: number;
           status?: string;
           stock_buffer?: number;
           stock_cap?: number | null;
           store_description?: string | null;
           store_name?: string | null;
+          supervisor_id?: string | null;
           sync_error?: string | null;
           sync_failures?: number;
           sync_interval_minutes?: number;
@@ -4132,6 +4238,8 @@ export type Database = {
           logo_data?: string | null;
           name?: string;
           next_sync_at?: string | null;
+          official_email?: string | null;
+          onboarding_state?: string;
           organization_id?: string;
           postal_code?: string | null;
           provider?: string;
@@ -4140,11 +4248,13 @@ export type Database = {
           retailer_name?: string | null;
           retailer_synced_at?: string | null;
           returns_address?: string | null;
+          setup_version?: number;
           status?: string;
           stock_buffer?: number;
           stock_cap?: number | null;
           store_description?: string | null;
           store_name?: string | null;
+          supervisor_id?: string | null;
           sync_error?: string | null;
           sync_failures?: number;
           sync_interval_minutes?: number;
@@ -4251,6 +4361,87 @@ export type Database = {
             columns: ["organization_id"];
             isOneToOne: false;
             referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      seller_documents: {
+        Row: {
+          amount_cents: number;
+          channel_id: string | null;
+          created_at: string;
+          document_no: string;
+          draft: boolean;
+          event_key: string;
+          id: string;
+          items: NonNullable<Json>;
+          kind: string;
+          order_reference: string;
+          organization_id: string;
+          original_id: string | null;
+          seller: NonNullable<Json>;
+          source_key: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          amount_cents: number;
+          channel_id?: string | null;
+          created_at?: string;
+          document_no: string;
+          draft: boolean;
+          event_key: string;
+          id?: string;
+          items: NonNullable<Json>;
+          kind: string;
+          order_reference: string;
+          organization_id: string;
+          original_id?: string | null;
+          seller: NonNullable<Json>;
+          source_key: string;
+        };
+        Update: {
+          amount_cents?: number;
+          channel_id?: string | null;
+          created_at?: string;
+          document_no?: string;
+          draft?: boolean;
+          event_key?: string;
+          id?: string;
+          items?: NonNullable<Json>;
+          kind?: string;
+          order_reference?: string;
+          organization_id?: string;
+          original_id?: string | null;
+          seller?: NonNullable<Json>;
+          source_key?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "seller_documents_channel_id_fkey";
+            columns: ["channel_id"];
+            isOneToOne: false;
+            referencedRelation: "channel_summary";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "seller_documents_channel_id_fkey";
+            columns: ["channel_id"];
+            isOneToOne: false;
+            referencedRelation: "sales_channels";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "seller_documents_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "seller_documents_original_id_fkey";
+            columns: ["original_id"];
+            isOneToOne: false;
+            referencedRelation: "seller_documents";
             referencedColumns: ["id"];
           },
         ];
@@ -4504,6 +4695,56 @@ export type Database = {
           },
           {
             foreignKeyName: "stock_transfers_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      store_activity: {
+        Row: {
+          actor: string | null;
+          channel_id: string | null;
+          created_at: string;
+          event: string;
+          id: number;
+          organization_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          actor?: string | null;
+          channel_id?: string | null;
+          created_at?: string;
+          event: string;
+          id?: never;
+          organization_id: string;
+        };
+        Update: {
+          actor?: string | null;
+          channel_id?: string | null;
+          created_at?: string;
+          event?: string;
+          id?: never;
+          organization_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "store_activity_channel_id_fkey";
+            columns: ["channel_id"];
+            isOneToOne: false;
+            referencedRelation: "channel_summary";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "store_activity_channel_id_fkey";
+            columns: ["channel_id"];
+            isOneToOne: false;
+            referencedRelation: "sales_channels";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "store_activity_organization_id_fkey";
             columns: ["organization_id"];
             isOneToOne: false;
             referencedRelation: "organizations";
@@ -5050,6 +5291,66 @@ export type Database = {
       };
     };
     Views: {
+      channel_summary: {
+        Row: {
+          account_label: string | null;
+          active: boolean | null;
+          id: string | null;
+          is_demo: boolean | null;
+          last_auto_sync_at: string | null;
+          last_order_sync_at: string | null;
+          name: string | null;
+          organization_id: string | null;
+          provider: string | null;
+          status: string | null;
+          store_name: string | null;
+          sync_error: string | null;
+          sync_sources: Json | null;
+          sync_status: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          account_label?: string | null;
+          active?: boolean | null;
+          id?: string | null;
+          is_demo?: boolean | null;
+          last_auto_sync_at?: string | null;
+          last_order_sync_at?: string | null;
+          name?: string | null;
+          organization_id?: string | null;
+          provider?: string | null;
+          status?: string | null;
+          store_name?: string | null;
+          sync_error?: never;
+          sync_sources?: Json | null;
+          sync_status?: string | null;
+        };
+        Update: {
+          account_label?: string | null;
+          active?: boolean | null;
+          id?: string | null;
+          is_demo?: boolean | null;
+          last_auto_sync_at?: string | null;
+          last_order_sync_at?: string | null;
+          name?: string | null;
+          organization_id?: string | null;
+          provider?: string | null;
+          status?: string | null;
+          store_name?: string | null;
+          sync_error?: never;
+          sync_sources?: Json | null;
+          sync_status?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "sales_channels_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       v_component_availability: {
         Row: {
           active: boolean | null;
@@ -5111,6 +5412,13 @@ export type Database = {
         };
         ComputedFields: never;
         Relationships: [
+          {
+            foreignKeyName: "channel_listings_channel_id_fkey";
+            columns: ["channel_id"];
+            isOneToOne: false;
+            referencedRelation: "channel_summary";
+            referencedColumns: ["id"];
+          },
           {
             foreignKeyName: "channel_listings_channel_id_fkey";
             columns: ["channel_id"];
@@ -5513,6 +5821,22 @@ export type Database = {
         Returns: undefined;
       };
       run_acceptance_test: { Args: Record<PropertyKey, never>; Returns: Json };
+      save_document: {
+        Args: {
+          _amount: number;
+          _channel: string;
+          _event: string;
+          _items: Json;
+          _org: string;
+          _ref: string;
+          _source: string;
+        };
+        Returns: string;
+      };
+      save_store_setup: {
+        Args: { _channel: string; _event: string; _profile: Json };
+        Returns: undefined;
+      };
       section_allowed: {
         Args: { _org: string; _section: string };
         Returns: boolean;

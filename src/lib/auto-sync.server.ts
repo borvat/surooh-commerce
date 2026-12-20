@@ -43,6 +43,8 @@ export async function syncChannelNow(
     .eq("id", channelId)
     .maybeSingle();
   if (!ch) return { channelId, ok: false, error: "Account not found" };
+  if (ch.status === "paused" || !ch.active || ch.is_demo)
+    return { channelId, ok: false, skipped: "account paused or inactive" };
   const chan = ch as typeof ch & {
     store_name?: string | null;
     sync_status?: string;

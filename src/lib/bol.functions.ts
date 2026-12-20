@@ -59,7 +59,7 @@ const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export const saveBolCredentials = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d) =>
+  .validator((d) =>
     z
       .object({
         channelId: z.string().uuid(),
@@ -70,8 +70,16 @@ export const saveBolCredentials = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const ch = await requireAdminForChannel(context, data.channelId);
+    if (process.env["BOL_ALLOW_NEW_CONNECTIONS"] !== "true")
+      throw new Error("ربط حساب جديد غير مفعّل في هذه البيئة");
     const { encryptSecret, bolToken } = await import("./bol.server");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    // Verify new credentials before replacing the working configuration.
+    try {
+      await bolToken(data.clientId, data.clientSecret);
+    } catch {
+      return { ok: false as const, error: "تعذّر التحقق من الحساب. لم تتغير بيانات الربط." };
+    }
     const enc = await encryptSecret(data.clientSecret);
     const { error } = await supabaseAdmin.from("channel_credentials").upsert({
       channel_id: ch.id,
@@ -85,22 +93,19 @@ export const saveBolCredentials = createServerFn({ method: "POST" })
       updated_at: new Date().toISOString(),
     });
     if (error) throw new Error(error.message);
-    try {
-      await bolToken(data.clientId, data.clientSecret);
-      await markCred(ch.id, "verified", null);
-      await setChannelStatus(ch.id, "connected", "");
-      await supabaseAdmin.from("sales_channels").update({ is_demo: false }).eq("id", ch.id);
-      return { ok: true as const };
-    } catch (e) {
-      await markCred(ch.id, "error", msg(e));
-      await setChannelStatus(ch.id, "error", msg(e));
-      return { ok: false as const, error: msg(e) };
-    }
+    await markCred(ch.id, "verified", null);
+    await setChannelStatus(ch.id, "connected", "");
+    const { error: modeError } = await supabaseAdmin
+      .from("sales_channels")
+      .update({ is_demo: false })
+      .eq("id", ch.id);
+    if (modeError) throw new Error(modeError.message);
+    return { ok: true as const };
   });
 
 export const startBolImport = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d) => z.object({ channelId: z.string().uuid() }).parse(d))
+  .validator((d) => z.object({ channelId: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     await requireAdminForChannel(context, data.channelId);
     throw new Error("طلب تصدير جديد مقفل أثناء مرحلة القراءة فقط");
@@ -108,7 +113,7 @@ export const startBolImport = createServerFn({ method: "POST" })
 
 export const checkBolImport = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d) =>
+  .validator((d) =>
     z.object({ channelId: z.string().uuid(), processId: z.string().min(1).max(100) }).parse(d),
   )
   .handler(async ({ data, context }) => {
@@ -139,7 +144,7 @@ export type ImportSummary = {
 /** Resolve an offer's actual bol webshop page by its EAN, not by a search query. */
 export const getBolProductPage = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d) => z.object({ listingId: z.string().uuid() }).parse(d))
+  .validator((d) => z.object({ listingId: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     const { data: listing, error } = await context.supabase
       .from("channel_listings")
@@ -181,13 +186,14 @@ export const getBolProductPage = createServerFn({ method: "POST" })
 /** Pull the connected shop's own identity from bol.com (name, retailer id, rating). */
 export const syncBolShop = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d) => z.object({ channelId: z.string().uuid() }).parse(d))
+  .validator((d) => z.object({ channelId: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     await requireAdminForChannel(context, data.channelId);
     const { fetchRetailer } = await import("./bol.server");
     const token = await loadToken(data.channelId);
     const info = await fetchRetailer(token);
-    const { error } = await context.supabase.rpc("set_channel_retailer", {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { error } = await supabaseAdmin.rpc("set_channel_retailer", {
       _channel_id: data.channelId,
       _info: info as never,
     });
@@ -209,7 +215,7 @@ async function pooled<T, R>(items: T[], size: number, fn: (item: T) => Promise<R
 /** Fill in real names, photos and prices for a batch of imported offers. */
 export const enrichBolCatalog = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d) =>
+  .validator((d) =>
     z
       .object({
         channelId: z.string().uuid(),
@@ -288,7 +294,7 @@ export const enrichBolCatalog = createServerFn({ method: "POST" })
 
 export const syncBolAttributes = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d) =>
+  .validator((d) =>
     z
       .object({ channelId: z.string().uuid(), limit: z.number().int().min(1).max(60).default(40) })
       .parse(d),
@@ -432,7 +438,7 @@ const DEMO: Record<
 
 export const importDemoOffers = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d) => z.object({ channelId: z.string().uuid() }).parse(d))
+  .validator((d) => z.object({ channelId: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     await requireAdminForChannel(context, data.channelId);
     const { data: ch } = await context.supabase
@@ -470,7 +476,7 @@ export const importDemoOffers = createServerFn({ method: "POST" })
 /** Owner edits one offer; change goes straight to bol.com, then is mirrored locally. */
 export const updateBolOffer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d) =>
+  .validator((d) =>
     z
       .object({
         listingId: z.string().uuid(),
@@ -530,7 +536,7 @@ export const getBolWriteStatus = createServerFn({ method: "GET" })
  */
 export const testBolStockWriteSameValue = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d) => z.object({ channelId: z.string().uuid() }).parse(d))
+  .validator((d) => z.object({ channelId: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     await requireAdminForChannel(context, data.channelId);
     const { assertBolWritesEnabled, fetchOfferDetail, updateOffer } = await import("./bol.server");
@@ -579,7 +585,7 @@ export const runAutoSync = createServerFn({ method: "POST" })
 /** Manual fallback: sync one channel immediately (offers/stock + orders). */
 export const syncBolChannelNow = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d) => z.object({ channelId: z.string().uuid() }).parse(d))
+  .validator((d) => z.object({ channelId: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     await requireAdminForChannel(context, data.channelId);
     const { syncChannelNow } = await import("./auto-sync.server");

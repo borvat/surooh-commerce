@@ -66,7 +66,7 @@ export function useMarket() {
   const product = useCatalog();
   const channels = useSource("channels", () =>
     supabase
-      .from("sales_channels")
+      .from("channel_summary")
       .select(
         "id,organization_id,name,store_name,provider,account_label,status,sync_status,sync_error,last_order_sync_at,last_auto_sync_at,sync_sources,is_demo,active",
       )

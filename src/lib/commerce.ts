@@ -22,24 +22,7 @@ export type Workflow = Tables<"order_workflow">;
 export type Line = Tables<"order_workflow_lines">;
 export type RecordRow = Tables<"bol_readonly_records">;
 export type Price = Tables<"supplier_product_prices">;
-export type Channel = Pick<
-  Tables<"sales_channels">,
-  | "id"
-  | "organization_id"
-  | "name"
-  | "provider"
-  | "store_name"
-  | "status"
-  | "account_label"
-  | "sync_status"
-  | "sync_error"
-  | "last_order_sync_at"
-  | "last_auto_sync_at"
-  | "sync_sources"
-  | "is_demo"
-  | "active"
->;
-
+export type Channel = Tables<"channel_summary">;
 export const euro = (amount: number | null | undefined) =>
   amount == null
     ? "غير مثبت"

@@ -228,7 +228,7 @@ export async function syncChannelNow(
         last_auto_sync_at: finished.toISOString(),
         last_sync_at: finished.toISOString(),
         last_order_sync_at: finished.toISOString(),
-        last_sync_message: null,
+        last_sync_message: readonlyErrors.length ? readonlyErrors.join(" | ").slice(0, 500) : null,
         next_sync_at: nextSyncAfterSuccess(chan, finished).toISOString(),
       } as never)
       .eq("id", channelId);

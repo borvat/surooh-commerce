@@ -24,7 +24,7 @@ export function usePermissions() {
   const role = data?.role;
   return {
     role,
-    isAdmin: role === "admin",
-    canOperate: role === "admin" || role === "warehouse",
+    isAdmin: role === "admin" || (role as string) === "owner",
+    canOperate: role === "admin" || (role as string) === "owner" || role === "warehouse",
   };
 }

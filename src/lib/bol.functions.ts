@@ -6,6 +6,7 @@ type Ctx = {
   supabase: import("@supabase/supabase-js").SupabaseClient<
     import("@/integrations/supabase/types").Database
   >;
+  userId?: string;
 };
 
 async function requireAdminForChannel(ctx: Ctx, channelId: string) {
@@ -17,9 +18,32 @@ async function requireAdminForChannel(ctx: Ctx, channelId: string) {
   if (error || !ch) throw new Error("Account not found");
   const { data: ok } = await ctx.supabase.rpc("has_org_role", {
     _org: ch.organization_id,
-    _roles: ["admin"],
+    _roles: ["owner", "admin"] as never,
   });
-  if (!ok) throw new Error("Only company admins can manage bol.com accounts");
+  if (ok) return ch;
+  // First-run claim: an org with no owner/admin yet is claimed by the
+  // authenticated user connecting bol (owner-only from then on).
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { data: members } = await supabaseAdmin
+    .from("organization_members")
+    .select("role")
+    .eq("organization_id", ch.organization_id);
+  const { canManageBol } = await import("./bol-connect");
+  if (
+    !ctx.userId ||
+    !canManageBol(
+      (members ?? []).map((m) => m.role),
+      null,
+    )
+  )
+    throw new Error("Only the company owner can manage bol.com accounts");
+  const { error: claimErr } = await supabaseAdmin
+    .from("organization_members")
+    .upsert(
+      { organization_id: ch.organization_id, user_id: ctx.userId, role: "owner" as never },
+      { onConflict: "organization_id,user_id" },
+    );
+  if (claimErr) throw new Error(claimErr.message);
   return ch;
 }
 
@@ -518,4 +542,48 @@ export const updateBolOffer = createServerFn({ method: "POST" })
       .eq("id", l.id);
     if (upErr) throw new Error(upErr.message);
     return { ok: true };
+  });
+
+/** Banner state for /channels: reflects the server env kill switch. */
+export const getBolWriteStatus = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async () => {
+    const { bolWritesEnabled } = await import("./bol.server");
+    return { writeEnabled: bolWritesEnabled() };
+  });
+
+/**
+ * Stock-only write test: rewrite one FBR offer's current bol stock with the
+ * SAME value (zero-stock preferred), then read it back and verify equality.
+ */
+export const testBolStockWriteSameValue = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => z.object({ channelId: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    await requireAdminForChannel(context, data.channelId);
+    const { assertBolWritesEnabled, fetchOfferDetail, updateOffer } = await import("./bol.server");
+    assertBolWritesEnabled({ stock: 0 });
+    const { data: rows, error } = await context.supabase
+      .from("channel_listings")
+      .select("external_offer_id, external_ean, bol_stock, fulfillment_method")
+      .eq("channel_id", data.channelId)
+      .eq("active", true)
+      .not("external_offer_id", "is", null)
+      .limit(200);
+    if (error) throw new Error(error.message);
+    const { pickSameValueTestOffer } = await import("./bol-connect");
+    const target = pickSameValueTestOffer(rows ?? []);
+    if (!target?.external_offer_id)
+      throw new Error("لا عرض FBR بمخزون معروف للتجربة — اسحب المنتجات أولاً");
+    const token = await loadToken(data.channelId);
+    const before = await fetchOfferDetail(token, target.external_offer_id);
+    if (before.stock == null) throw new Error("bol لم يرجع مخزون العرض الحالي");
+    await updateOffer(token, target.external_offer_id, { stock: before.stock });
+    const after = await fetchOfferDetail(token, target.external_offer_id);
+    return {
+      ok: after.stock === before.stock,
+      ean: target.external_ean,
+      stock: before.stock,
+      readBack: after.stock,
+    };
   });

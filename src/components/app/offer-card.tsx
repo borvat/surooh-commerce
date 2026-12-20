@@ -1,5 +1,8 @@
 import { useState, type ReactNode } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { getBolWriteStatus } from "@/lib/bol.functions";
+import { bolBannerText } from "@/lib/bol-connect";
 import { toast } from "sonner";
 import { Lock, Eye, Loader2, Truck, Warehouse } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -95,12 +98,13 @@ export function ReadOnlyNote({ className = "" }: { className?: string }) {
 }
 
 export function ReadOnlyBanner() {
+  const status = useServerFn(getBolWriteStatus);
+  const q = useQuery({ queryKey: ["bol-write-status"], queryFn: () => status() });
+  const enabled = q.data?.writeEnabled ?? false;
   return (
     <div className="flex items-start gap-2 rounded-lg border border-primary/30 bg-primary/5 px-4 py-3 text-sm">
       <Eye className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-      <span>
-        وضع القراءة فقط — لن يرسل النظام أي تعديل إلى bol.com حتى يتم تفعيل المزامنة لاحقاً.
-      </span>
+      <span>{bolBannerText(enabled)}</span>
     </div>
   );
 }

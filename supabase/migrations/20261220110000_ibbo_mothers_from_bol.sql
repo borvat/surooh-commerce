@@ -79,10 +79,11 @@ begin
   end if;
   _ean := nullif(regexp_replace(coalesce(_l.external_ean, _p.ean, ''), '\D', '', 'g'), '');
   if _ean is null or _ean !~ '^[0-9]{8,14}$' then return null; end if;
-  _seller := coalesce(nullif(btrim(coalesce(_ch.store_name, '')), ''),
-                      nullif(btrim(coalesce(_ch.account_label, '')), ''),
-                      nullif(btrim(coalesce(_ch.retailer_name, '')), ''),
-                      _ch.name, _ch.code);
+  -- sales_channels has no store_name column on staging (20261220060000
+  -- was applied adapted without it); use only columns that exist there.
+  _seller := coalesce(nullif(btrim(coalesce(_ch.account_label, '')), ''),
+                      nullif(btrim(coalesce(_ch.name, '')), ''),
+                      _ch.code);
   _price_cents := case when _l.unit_price is null then null
                        else round(_l.unit_price * 100)::integer end;
   -- Official mother quantity: the same pool is repeated on duplicate

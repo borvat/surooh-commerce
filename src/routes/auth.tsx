@@ -22,6 +22,7 @@ export const Route = createFileRoute("/auth")({
 
 function AuthPage() {
   const navigate = useNavigate();
+  const lab = import.meta.env["VITE_ISOLATED_DEMO"] === "true";
   const [mode, setMode] = useState<"in" | "up">("in");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -67,7 +68,12 @@ function AuthPage() {
     <div className="flex min-h-screen items-center justify-center bg-sidebar px-4">
       <div className="w-full max-w-sm rounded-md border bg-card p-6">
         <div className="mb-5">
-          <div className="num text-xs uppercase tracking-widest text-muted-foreground">QNAN</div>
+          <div className="text-sm font-bold text-primary">سروح كومرسي</div>
+          {lab && (
+            <p className="my-2 rounded-md bg-blue-50 p-2 text-sm text-blue-900">
+              اختبار معزول · بيانات تجريبية · لا إرسال خارجي
+            </p>
+          )}
           <h1 className="text-lg font-semibold">إدارة المخزون</h1>
           <p className="text-sm text-muted-foreground">
             {mode === "in" ? "سجّل الدخول للمتابعة" : "إنشاء حساب جديد"}
@@ -101,37 +107,41 @@ function AuthPage() {
             {mode === "in" ? "تسجيل الدخول" : "إنشاء الحساب"}
           </Button>
         </form>
-        {mode === "in" && (
-          <button
-            type="button"
-            className="mt-2 w-full text-center text-xs text-primary hover:underline"
-            onClick={async () => {
-              if (!email) {
-                toast.error("اكتب بريدك الإلكتروني أولاً");
-                return;
-              }
-              const { error } = await supabase.auth.resetPasswordForEmail(email, {
-                redirectTo: `${window.location.origin}/reset-password`,
-              });
-              if (error) toast.error(error.message);
-              else toast.success("أرسلنا رابط تعيين كلمة المرور إلى بريدك.");
-            }}
-          >
-            نسيت كلمة المرور؟
-          </button>
+        {!lab && (
+          <>
+            {mode === "in" && (
+              <button
+                type="button"
+                className="mt-2 w-full text-center text-xs text-primary hover:underline"
+                onClick={async () => {
+                  if (!email) {
+                    toast.error("اكتب بريدك الإلكتروني أولاً");
+                    return;
+                  }
+                  const { error } = await supabase.auth.resetPasswordForEmail(email, {
+                    redirectTo: `${window.location.origin}/reset-password`,
+                  });
+                  if (error) toast.error(error.message);
+                  else toast.success("أرسلنا رابط تعيين كلمة المرور إلى بريدك.");
+                }}
+              >
+                نسيت كلمة المرور؟
+              </button>
+            )}
+            <Button variant="outline" className="mt-3 w-full" onClick={google}>
+              المتابعة باستخدام Google
+            </Button>
+            <button
+              className="mt-4 w-full text-center text-xs text-muted-foreground hover:text-foreground"
+              onClick={() => setMode(mode === "in" ? "up" : "in")}
+            >
+              {mode === "in" ? "ليس لديك حساب؟ أنشئ حساباً" : "لديك حساب؟ سجّل الدخول"}
+            </button>
+            <p className="mt-3 text-center text-[11px] text-muted-foreground">
+              يمكن لمدير الشركة إضافتك إلى الفريق بعد تسجيل دخولك لأول مرة.
+            </p>
+          </>
         )}
-        <Button variant="outline" className="mt-3 w-full" onClick={google}>
-          المتابعة باستخدام Google
-        </Button>
-        <button
-          className="mt-4 w-full text-center text-xs text-muted-foreground hover:text-foreground"
-          onClick={() => setMode(mode === "in" ? "up" : "in")}
-        >
-          {mode === "in" ? "ليس لديك حساب؟ أنشئ حساباً" : "لديك حساب؟ سجّل الدخول"}
-        </button>
-        <p className="mt-3 text-center text-[11px] text-muted-foreground">
-          يمكن لمدير الشركة إضافتك إلى الفريق بعد تسجيل دخولك لأول مرة.
-        </p>
       </div>
     </div>
   );

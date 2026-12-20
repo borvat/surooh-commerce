@@ -97,7 +97,7 @@ export const saveBolCredentials = createServerFn({ method: "POST" })
     await setChannelStatus(ch.id, "connected", "");
     const { error: modeError } = await supabaseAdmin
       .from("sales_channels")
-      .update({ is_demo: false })
+      .update({ is_demo: false, active: true })
       .eq("id", ch.id);
     if (modeError) throw new Error(modeError.message);
     return { ok: true as const };
@@ -576,7 +576,11 @@ export const runAutoSync = createServerFn({ method: "POST" })
       _org: orgId,
       _roles: ["admin"],
     });
-    if (!allowed) return { ran: 0, results: [] };
+    const { data: canRead } = await context.supabase.rpc("section_allowed", {
+      _org: orgId,
+      _section: "القنوات",
+    });
+    if (!allowed || !canRead) return { ran: 0, results: [] };
     const { runDueAutoSyncs } = await import("./auto-sync.server");
     const results = await runDueAutoSyncs("auto", orgId as string);
     return { ran: results.length, results };

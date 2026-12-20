@@ -3208,3 +3208,143 @@ div:has(+ .commerce-dialog)[data-state="open"] {
     width: 195px;
   }
 }
+
+.person-initial {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  background: var(--blue);
+  color: white;
+  border-radius: 50%;
+  width: 35px;
+  height: 35px;
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+.person-initial.green {
+  background: #038e6e;
+}
+.person-initial.violet {
+  background: #663bd1;
+}
+.person-initial.teal {
+  background: #067e8a;
+}
+.person-initial.amber {
+  background: #d9750c;
+}
+.person-initial.slate {
+  background: #465671;
+}
+.grant-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.grant {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.grant:disabled {
+  opacity: 0.55;
+}
+.grant[aria-checked="true"] {
+  border-color: #cfe2ff;
+  background: var(--faint);
+}
+.activity-line small {
+  display: block;
+  color: var(--sub);
+}
+.team-page .stat {
+  padding-inline: 10px;
+}
+.team-page .stat-heading {
+  font-size: 0.87rem;
+  gap: 2px;
+  line-height: 1.55;
+}
+.team-page td:nth-child(3),
+.team-page td:nth-child(6) {
+  max-width: 132px;
+  white-space: normal;
+}
+.team-page td:nth-child(2) {
+  overflow-wrap: anywhere;
+  white-space: normal;
+  max-width: 180px;
+}
+.team-page .item-cell > div {
+  min-width: 76px;
+}
+.team-page .stat-icon {
+  width: 29px;
+  height: 29px;
+}
+.team-page .item-cell b {
+  white-space: normal;
+}
+@media (min-width: 1000px) {
+  .team-page .stats {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .team-page .stat .muted {
+    font-size: 0.77rem;
+  }
+  .team-page .stat-value {
+    font-size: 1.4rem;
+  }
+}
+@media (min-width: 1000px) and (max-width: 1180px) {
+  .team-page .stat-heading {
+    font-size: 0.77rem;
+  }
+  .team-page .stat {
+    padding-inline: 7px;
+  }
+  .team-page .data :is(th, td) {
+    font-size: 0.77rem;
+    padding-inline: 5px;
+  }
+  .team-page td:nth-child(2) {
+    max-width: 128px;
+  }
+  .team-page .actions {
+    gap: 0;
+  }
+  .team-page .actions button {
+    width: 23px;
+    padding-inline: 2px;
+  }
+  .team-page .stat-icon {
+    width: 24px;
+    height: 26px;
+  }
+}
+@media (max-width: 600px) {
+  .grant-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.team-page .data td:nth-child(2) bdi {
+  display: block;
+  direction: ltr;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+  text-align: left;
+}
+.team-page .data td:nth-child(3) {
+  padding-right: 10px;
+  overflow-wrap: anywhere;
+}
+.team-page input[type="date"] {
+  direction: ltr;
+}

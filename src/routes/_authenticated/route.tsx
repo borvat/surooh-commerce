@@ -94,6 +94,18 @@ function Shell() {
   const q = useMe();
   const client = useQueryClient();
   const navigate = useNavigate();
+  useEffect(() => {
+    const { data } = supabase.auth.onAuthStateChange((event, session) => {
+      if (
+        event === "SIGNED_OUT" ||
+        (session?.user.id && q.data?.id && session.user.id !== q.data.id)
+      ) {
+        client.clear();
+        void navigate({ to: "/auth", replace: true });
+      }
+    });
+    return () => data.subscription.unsubscribe();
+  }, [client, navigate, q.data?.id]);
   if (q.isLoading)
     return (
       <div className="blank" role="status">
@@ -122,7 +134,9 @@ function Shell() {
       key={q.data.id + q.data.orgId}
       tools={NAV.map(({ to, label, Icon }) => [to, label, Icon])}
     >
-      {(q.data.role === "admin" || q.data.role === "owner") && <AutoSyncScheduler />}
+      {import.meta.env["VITE_ISOLATED_DEMO"] !== "true" &&
+        q.data.sections.includes("القنوات") &&
+        (q.data.role === "admin" || q.data.role === "owner") && <AutoSyncScheduler />}
       <Outlet />
     </Workspace>
   );

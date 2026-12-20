@@ -1223,36 +1223,49 @@ export type Database = {
       institution_requests: {
         Row: {
           created_at: string;
+          decided_at: string | null;
           decided_by: string | null;
           id: string;
           institution_name: string;
           organization_id: string;
           requested_by: string | null;
           status: string;
+          target_org: string | null;
         };
         ComputedFields: never;
         Insert: {
           created_at?: string;
+          decided_at?: string | null;
           decided_by?: string | null;
           id?: string;
           institution_name: string;
           organization_id: string;
           requested_by?: string | null;
           status?: string;
+          target_org?: string | null;
         };
         Update: {
           created_at?: string;
+          decided_at?: string | null;
           decided_by?: string | null;
           id?: string;
           institution_name?: string;
           organization_id?: string;
           requested_by?: string | null;
           status?: string;
+          target_org?: string | null;
         };
         Relationships: [
           {
             foreignKeyName: "institution_requests_organization_id_fkey";
             columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "institution_requests_target_org_fkey";
+            columns: ["target_org"];
             isOneToOne: false;
             referencedRelation: "organizations";
             referencedColumns: ["id"];
@@ -2904,21 +2917,27 @@ export type Database = {
       organization_members: {
         Row: {
           created_at: string;
+          last_seen_at: string | null;
           organization_id: string;
           role: Database["public"]["Enums"]["app_role"];
+          staff_code: string;
           user_id: string;
         };
         ComputedFields: never;
         Insert: {
           created_at?: string;
+          last_seen_at?: string | null;
           organization_id: string;
           role: Database["public"]["Enums"]["app_role"];
+          staff_code?: string;
           user_id: string;
         };
         Update: {
           created_at?: string;
+          last_seen_at?: string | null;
           organization_id?: string;
           role?: Database["public"]["Enums"]["app_role"];
+          staff_code?: string;
           user_id?: string;
         };
         Relationships: [
@@ -5463,6 +5482,69 @@ export type Database = {
           },
         ];
       };
+      company_directory: {
+        Row: {
+          created_at: string | null;
+          disabled: boolean | null;
+          display_name: string | null;
+          email: string | null;
+          last_seen_at: string | null;
+          organization_id: string | null;
+          role: Database["public"]["Enums"]["app_role"] | null;
+          sections: string[] | null;
+          staff_code: string | null;
+          user_id: string | null;
+        };
+        ComputedFields: never;
+        Relationships: [
+          {
+            foreignKeyName: "organization_members_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      member_activity: {
+        Row: {
+          action: string | null;
+          actor: string | null;
+          created_at: string | null;
+          entity: string | null;
+          entity_id: string | null;
+          id: string | null;
+          organization_id: string | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          action?: string | null;
+          actor?: string | null;
+          created_at?: string | null;
+          entity?: string | null;
+          entity_id?: string | null;
+          id?: never;
+          organization_id?: string | null;
+        };
+        Update: {
+          action?: string | null;
+          actor?: string | null;
+          created_at?: string | null;
+          entity?: string | null;
+          entity_id?: string | null;
+          id?: never;
+          organization_id?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "audit_log_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       v_component_availability: {
         Row: {
           active: boolean | null;
@@ -5957,6 +6039,10 @@ export type Database = {
         Args: { _org: string; _section: string };
         Returns: boolean;
       };
+      section_for_member: {
+        Args: { _org: string; _section: string; _user: string };
+        Returns: boolean;
+      };
       set_bundle_contents: {
         Args: { _items: Json; _product_id: string };
         Returns: undefined;
@@ -6002,6 +6088,7 @@ export type Database = {
         Args: { _org_id: string; _profile: Json };
         Returns: undefined;
       };
+      set_personal_details: { Args: { _name: string }; Returns: undefined };
       set_primary_listing: { Args: { _listing_id: string }; Returns: undefined };
       set_product_as_stock_item: {
         Args: { _product_id: string };

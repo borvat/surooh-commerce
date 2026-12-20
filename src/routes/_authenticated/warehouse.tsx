@@ -369,7 +369,7 @@ function CountStation() {
           ? "تنبيه: فرق جرد عن كمية الأمية"
           : "سُجل الجرد",
       );
-      if (mother && location)
+      if (mother?.id && location)
         await client
           .from("mother_products")
           .update({ warehouse_location: location })

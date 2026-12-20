@@ -31,15 +31,16 @@ import {
 import {
   saveBolCredentials,
   testBolStockWriteSameValue,
-  startBolImport,
-  checkBolImport,
   importDemoOffers,
   syncBolShop,
   enrichBolCatalog,
   syncBolAttributes,
+  syncBolChannelNow,
   type ImportSummary,
 } from "@/lib/bol.functions";
 import { isBolConnected } from "@/lib/bol-connect";
+import { storeDisplayName, storeCompleteness } from "@/lib/store-profile";
+import { syncStatusLabel } from "@/lib/auto-sync";
 import { usePermissions } from "@/lib/auth";
 import { fmtDate } from "@/components/app/ui-bits";
 import { Card, Tag } from "@/components/app/page";
@@ -326,12 +327,11 @@ export function AccountCards({ compact = false }: { compact?: boolean }) {
   const [summary, setSummary] = useState<Record<string, ImportSummary>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [progress, setProgress] = useState<Record<string, string>>({});
-  const start = useServerFn(startBolImport);
-  const check = useServerFn(checkBolImport);
   const demo = useServerFn(importDemoOffers);
   const shop = useServerFn(syncBolShop);
   const enrich = useServerFn(enrichBolCatalog);
   const attrs = useServerFn(syncBolAttributes);
+  const syncNow = useServerFn(syncBolChannelNow);
 
   const note = (id: string, text: string) => setProgress((p) => ({ ...p, [id]: text }));
 
@@ -379,18 +379,11 @@ export function AccountCards({ compact = false }: { compact?: boolean }) {
       let res: ImportSummary;
       if (useDemo) res = await demo({ data: { channelId } });
       else {
-        const { processId } = await start({ data: { channelId } });
-        toast.info("bol.com يجهّز قائمة منتجاتك… قد يستغرق ذلك دقيقة");
-        note(channelId, "bol.com يجهّز قائمة منتجاتك…");
-        let out: Awaited<ReturnType<typeof check>> | null = null;
-        for (let i = 0; i < 60; i++) {
-          await new Promise((r) => setTimeout(r, 5000));
-          out = await check({ data: { channelId, processId } });
-          if (out.state === "done") break;
-        }
-        if (!out || out.state !== "done")
-          throw new Error("bol.com لم ينهِ التجهيز بعد. حاول مرة أخرى بعد قليل.");
-        res = out.result;
+        // Manual fallback only — automatic sync runs on its own schedule.
+        note(channelId, "جارٍ المزامنة اليدوية (عروض ومخزون وطلبات)…");
+        const r = await syncNow({ data: { channelId } });
+        if (!r.ok) throw new Error(r.error ?? "فشلت المزامنة");
+        res = { imported: r.offersImported ?? 0, new_products: 0, needs_review: 0, bundles: 0 };
       }
       setSummary((s) => ({ ...s, [channelId]: res }));
       toast.success(
@@ -420,7 +413,7 @@ export function AccountCards({ compact = false }: { compact?: boolean }) {
           const count = listings.filter((l) => l.channel_id === c.id).length;
           const connected = isBolConnected(c.status, cred?.status);
           const s = summary[c.id];
-          const label = c.retailer_name ?? `bol.com الحساب ${i + 1}`;
+          const label = storeDisplayName(c as never);
           const info = (c.retailer_info ?? {}) as {
             retailerRating?: { rating?: number | string } & Record<string, unknown>;
             registrationDate?: string;
@@ -433,8 +426,12 @@ export function AccountCards({ compact = false }: { compact?: boolean }) {
             <Card key={c.id} className="flex flex-col gap-4">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-3">
-                  {company.logo ? (
-                    <img src={company.logo} alt="" className="h-10 w-10 rounded object-contain" />
+                  {(c as { logo_data?: string }).logo_data || company.logo ? (
+                    <img
+                      src={(c as { logo_data?: string }).logo_data ?? company.logo}
+                      alt=""
+                      className="h-10 w-10 rounded object-contain"
+                    />
                   ) : (
                     <Store className="h-7 w-7 text-primary" />
                   )}
@@ -510,6 +507,15 @@ export function AccountCards({ compact = false }: { compact?: boolean }) {
                   <dd>{c.last_product_sync_at ? fmtDate(c.last_product_sync_at) : "لم يتم بعد"}</dd>
                   <dt className="text-muted-foreground">آخر سحب للطلبات</dt>
                   <dd>{c.last_order_sync_at ? fmtDate(c.last_order_sync_at) : "لم يتم بعد"}</dd>
+                  <dt className="text-muted-foreground">المزامنة التلقائية</dt>
+                  <dd>{syncStatusLabel(c as never)}</dd>
+                  <dt className="text-muted-foreground">اكتمال تسجيل المتجر</dt>
+                  <dd>
+                    {storeCompleteness(c as never).percent}%{" "}
+                    <Link to="/store" className="text-primary underline">
+                      تسجيل المتجر
+                    </Link>
+                  </dd>
                 </dl>
               )}
               {!compact && <InlineConnectForm channelId={c.id} label={`bol.com الحساب ${i + 1}`} />}
@@ -547,7 +553,7 @@ export function AccountCards({ compact = false }: { compact?: boolean }) {
                     disabled={!connected || busy === c.id}
                     onClick={() => pull(c.id, false)}
                   >
-                    {busy === c.id ? "جارٍ العمل…" : "سحب المنتجات الآن"}
+                    {busy === c.id ? "جارٍ العمل…" : "مزامنة يدوية (احتياطي)"}
                   </Button>
                   {connected && count > 0 && (
                     <Button

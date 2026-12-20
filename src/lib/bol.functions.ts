@@ -585,3 +585,24 @@ export const testBolStockWriteSameValue = createServerFn({ method: "POST" })
       readBack: after.stock,
     };
   });
+
+/** Automatic sync: run every due connected channel of the caller's org. */
+export const runAutoSync = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { data: orgId } = await context.supabase.rpc("current_org_id");
+    if (!orgId) return { ran: 0, results: [] as { channelId: string; ok: boolean }[] };
+    const { runDueAutoSyncs } = await import("./auto-sync.server");
+    const results = await runDueAutoSyncs("auto", orgId as string);
+    return { ran: results.length, results };
+  });
+
+/** Manual fallback: sync one channel immediately (offers/stock + orders). */
+export const syncBolChannelNow = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => z.object({ channelId: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    await requireAdminForChannel(context, data.channelId);
+    const { syncChannelNow } = await import("./auto-sync.server");
+    return syncChannelNow(data.channelId, "manual");
+  });

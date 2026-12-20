@@ -76,18 +76,17 @@ export async function syncChannelNow(
     .eq("id", channelId);
 
   try {
-    const {
-      fetchRetailer,
-      startOfferExport,
-      checkProcess,
-      downloadOfferExport,
-      fetchOpenOrderLines,
-      fetchBolReadonly,
-    } = await import("./bol.server");
+    // Internal bol MCP (76 tools, inside this project — no external repo
+    // or hosted gateway). Read-only during the build phase: write tools
+    // are refused in src/lib/bol-mcp.ts before any network call, so this
+    // sync can never write to bol. Sam 2026-12-20.
+    const { pullBolMcpReadonly, callBolMcpTool } = await import("./bol-mcp.server");
     const token = await loadToken(channelId);
+    const pull = await pullBolMcpReadonly(token);
+    const readonlyErrors = [...pull.errors];
 
-    // Shop identity (name/rating) — also seeds store_name if still empty.
-    const info = await fetchRetailer(token).catch(() => null);
+    // Shop identity (name/rating) via get_retailer_information.
+    const info = pull.retailer as { displayName?: string } | null;
     if (info) {
       await supabaseAdmin.rpc("set_channel_retailer", {
         _channel_id: channelId,
@@ -100,61 +99,14 @@ export async function syncChannelNow(
           .eq("id", channelId);
     }
 
-    // Offers + stock (full export, server-side polling).
-    const processId = await startOfferExport(token);
-    let offersImported = 0;
-    for (let i = 0; i < 36; i++) {
-      await sleep(5000);
-      const ps = await checkProcess(token, processId);
-      if (ps.status === "PENDING") continue;
-      if (ps.status !== "SUCCESS" || !ps.entityId)
-        throw new Error(`bol.com export failed: ${ps.errorMessage ?? ps.status}`);
-      const offers = await downloadOfferExport(token, ps.entityId);
-      const { data: res, error } = await supabaseAdmin.rpc("upsert_bol_offers", {
-        _channel_id: channelId,
-        _offers: offers as never,
-        _full: true,
-      });
-      if (error) throw new Error(error.message);
-      offersImported = (res as { imported?: number })?.imported ?? offers.length;
-      break;
-    }
-
-    // Open orders -> order-import ledger (idempotent per order+EAN).
-    let ordersImported = 0;
-    const orderLines = await fetchOpenOrderLines(token).catch(() => []);
-    if (orderLines.length) {
-      const seller = chan.store_name ?? ch.retailer_name ?? ch.code;
-      const { data: inserted } = await supabaseAdmin
-        .from("bol_order_imports" as never)
-        .upsert(
-          orderLines.map((l) => ({
-            organization_id: ch.organization_id,
-            seller_account: seller,
-            bol_order_id: l.orderId,
-            ean: l.ean,
-            quantity: l.quantity,
-            status: "review" as const,
-            reason: `auto-sync ${l.fulfilmentMethod ?? ""} ${l.orderDateTime ?? ""}`.trim(),
-          })) as never,
-          { onConflict: "organization_id,seller_account,bol_order_id,ean", ignoreDuplicates: true },
-        )
-        .select("id");
-      ordersImported = inserted?.length ?? 0;
-    }
-
-    // Read-only bol pull: orders, shipments/labels, returns, invoices.
-    // GET only — no order confirmation, no bol writes (Sam 2026-12-20).
+    // Orders/shipments/returns/invoices -> bol_readonly_records (home and
+    // orders page read these; order detail carries value + best-sellers).
     let readonlyImported = 0;
-    const readonly = await fetchBolReadonly(token).catch((e) => ({
-      records: [],
-      errors: [String(e)],
-    }));
-    if (readonly.records.length) {
-      const { data: upserted } = await supabaseAdmin
+    if (pull.records.length) {
+      const { data: upserted, error } = await supabaseAdmin
         .from("bol_readonly_records" as never)
         .upsert(
-          readonly.records.map((r) => ({
+          pull.records.map((r) => ({
             organization_id: ch.organization_id,
             channel_id: channelId,
             kind: r.kind,
@@ -168,7 +120,100 @@ export async function syncChannelNow(
           { onConflict: "channel_id,kind,external_id" },
         )
         .select("id");
+      if (error) readonlyErrors.push(`bol_readonly_records: ${error.message}`);
       readonlyImported = upserted?.length ?? 0;
+    }
+
+    // Open orders -> order-import ledger (idempotent per order+EAN).
+    let ordersImported = 0;
+    const seller = chan.store_name ?? ch.retailer_name ?? ch.code;
+    const orderLines = pull.records
+      .filter((r) => r.kind === "order" && r.status === "OPEN")
+      .flatMap((r) => {
+        const items = (r.raw as { orderItems?: Record<string, unknown>[] }).orderItems ?? [];
+        return items.map((i) => ({
+          organization_id: ch.organization_id,
+          seller_account: seller,
+          bol_order_id: r.externalId,
+          ean:
+            (i["product"] as { ean?: string } | undefined)?.ean ??
+            (i["ean"] as string | undefined) ??
+            null,
+          quantity: Math.max(1, Math.trunc(Number(i["quantity"] ?? 1))),
+          status: "review" as const,
+          reason: `bol-mcp ${r.occurredAt ?? ""}`.trim(),
+        }));
+      })
+      .filter((l) => l.ean);
+    if (orderLines.length) {
+      const { data: inserted } = await supabaseAdmin
+        .from("bol_order_imports" as never)
+        .upsert(orderLines as never, {
+          onConflict: "organization_id,seller_account,bol_order_id,ean",
+          ignoreDuplicates: true,
+        })
+        .select("id");
+      ordersImported = inserted?.length ?? 0;
+    }
+
+    // Products/stock/prices via get_offer, oldest-refreshed first, a
+    // rotating batch each run (full catalogue cycles every few minutes at
+    // the 1-minute interval). request_offer_export is a write tool and
+    // stays blocked in the read-only phase.
+    let offersImported = 0;
+    const { data: listings } = await supabaseAdmin
+      .from("channel_listings")
+      .select("external_offer_id")
+      .eq("channel_id", channelId)
+      .eq("active", true)
+      .not("external_offer_id", "is", null)
+      .order("enriched_at", { ascending: true, nullsFirst: true })
+      .limit(200);
+    if (listings?.length) {
+      const payload: Record<string, unknown>[] = [];
+      for (let i = 0; i < listings.length; i += 5) {
+        await Promise.all(
+          listings.slice(i, i + 5).map(async (l) => {
+            const offerId = l.external_offer_id!;
+            try {
+              // eslint-disable-next-line @typescript-eslint/no-explicit-any
+              const o = await callBolMcpTool<any>(token, "get_offer", { offerId });
+              const single =
+                o.pricing?.bundlePrices?.find(
+                  (b: { quantity?: number }) => (b.quantity ?? 1) === 1,
+                ) ?? o.pricing?.bundlePrices?.[0];
+              const countries = (o.store?.visible ?? [])
+                .map((v: { countryCode?: string }) => v.countryCode)
+                .filter(Boolean);
+              payload.push({
+                offerId: o.offerId ?? offerId,
+                title: o.store?.productTitle ?? null,
+                unitPrice: typeof single?.unitPrice === "number" ? single.unitPrice : null,
+                condition: o.condition?.name ?? null,
+                stock: o.stock?.amount ?? null,
+                correctedStock: o.stock?.correctedStock ?? null,
+                forSale: o.onHoldByRetailer == null ? null : !o.onHoldByRetailer,
+                countries: countries.length ? countries : null,
+                imageUrl: null,
+                bolProductId: null,
+                force: false,
+              });
+            } catch (e) {
+              readonlyErrors.push(
+                `get_offer ${offerId}: ${e instanceof Error ? e.message : String(e)}`,
+              );
+            }
+          }),
+        );
+      }
+      if (payload.length) {
+        const { error } = await supabaseAdmin.rpc("apply_bol_enrichment", {
+          _channel_id: channelId,
+          _rows: payload as never,
+        });
+        if (error) readonlyErrors.push(`apply_bol_enrichment: ${error.message}`);
+        else offersImported = payload.length;
+      }
     }
 
     const finished = new Date();
@@ -203,7 +248,7 @@ export async function syncChannelNow(
       offersImported,
       ordersImported,
       readonlyImported,
-      readonlyErrors: readonly.errors,
+      readonlyErrors,
     };
   } catch (e) {
     const failures = (chan.sync_failures ?? 0) + 1;

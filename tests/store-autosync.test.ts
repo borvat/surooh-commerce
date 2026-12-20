@@ -66,7 +66,7 @@ describe("auto-sync scheduling", () => {
     ).toBe(true);
   });
   test("interval clamp + next times + backoff cap", () => {
-    expect(clampInterval(1)).toBe(5);
+    expect(clampInterval(1)).toBe(1);
     expect(clampInterval(9999)).toBe(1440);
     expect(nextSyncAfterSuccess({ sync_interval_minutes: 15 }, now).toISOString()).toBe(
       "2026-12-20T04:15:00.000Z",

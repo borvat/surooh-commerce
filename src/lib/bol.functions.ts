@@ -475,7 +475,7 @@ export const importDemoOffers = createServerFn({ method: "POST" })
     return res as ImportSummary;
   });
 
-/** Owner edits one offer; change goes straight to bol.com, then is mirrored locally. */
+/** Legacy handler. Read-only builds reject changes at entry. */
 export const updateBolOffer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((d) =>
@@ -525,16 +525,16 @@ export const updateBolOffer = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
-/** Banner state for /channels: reflects the server env kill switch. */
+/** Render the same effective permission enforced by the server. */
 export const getBolWriteStatus = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async () => {
-    return { writeEnabled: false };
+    const { bolWritesEnabled } = await import("./bol.server");
+    return { writeEnabled: bolWritesEnabled() };
   });
 
 /**
- * Stock-only write test: rewrite one FBR offer's current bol stock with the
- * SAME value (zero-stock preferred), then read it back and verify equality.
+ * The legacy same-value check is also a write and uses the same blocking guard.
  */
 export const testBolStockWriteSameValue = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

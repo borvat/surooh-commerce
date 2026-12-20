@@ -1,4 +1,5 @@
 // Server-only: bol.com Retailer API + credential encryption. Never import from client code.
+import { BOL_WRITE_KILL_SWITCH } from "./bol-write-dryrun";
 import { parseCsv } from "@/lib/csv";
 import { unshipped, type BolOrderItem } from "./bol-order-items";
 import { callBolMcpTool, pullBolMcpReadonly, type BolMcpRecord } from "./bol-mcp.server";
@@ -234,25 +235,24 @@ export type OfferChange = {
   stock?: number | undefined;
 };
 
-/**
- * Env kill switch (Sam approved 2026-12-20, stock-only first):
- * writes run ONLY when BOL_WRITE_ENABLED=true in the server environment,
- * and ONLY stock changes are allowed. Price/reference/forSale stay blocked
- * in code until a later explicit approval. Unset/false = read-only.
- */
+/** Reject both older entry points before any account or token lookup. Stock
+ * writes would require a separate release and a reviewed transport change. */
 export function bolWritesEnabled(env: Record<string, string | undefined> = process.env): boolean {
-  return env["BOL_WRITE_ENABLED"] === "true";
+  return BOL_WRITE_KILL_SWITCH.enabled && env["BOL_WRITE_ENABLED"] === "true";
 }
 export function assertBolWritesEnabled(ch?: OfferChange) {
+  if (
+    ch &&
+    (ch.price !== undefined ||
+      ch.reference !== undefined ||
+      ch.forSale !== undefined ||
+      ch.stock === undefined)
+  )
+    throw new Error("التخطيط للمخزون فقط، بقية الحقول مقفلة");
   if (!bolWritesEnabled())
-    throw new Error("وضع القراءة فقط — BOL_WRITE_ENABLED ليست true، لا يُرسل أي تعديل إلى bol.com");
-  if (ch && (ch.price !== undefined || ch.reference !== undefined || ch.forSale !== undefined))
-    throw new Error("كتابة bol مفعّلة للمخزون فقط — السعر والمرجع وحالة البيع ما زالت مقفلة");
-  if (ch && ch.stock === undefined)
-    throw new Error("كتابة bol مفعّلة للمخزون فقط — لا تغيير مخزون في الطلب");
+    throw new Error("هذه النسخة للقراءة فقط من bol حتى عند تغيير BOL_WRITE_ENABLED");
 }
 
-/** Send a stock-only change to bol.com. Blocked unless env kill switch is true. */
 export async function updateOffer(token: string, offerId: string, ch: OfferChange) {
   assertBolWritesEnabled(ch);
   const id = encodeURIComponent(offerId);

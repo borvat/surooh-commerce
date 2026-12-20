@@ -24,7 +24,6 @@ import {
 } from "@/lib/inventory";
 import {
   saveBolCredentials,
-  testBolStockWriteSameValue,
   importDemoOffers,
   syncBolShop,
   enrichBolCatalog,
@@ -520,7 +519,6 @@ export function AccountCards({ compact = false }: { compact?: boolean }) {
 function InlineConnectForm({ channelId, label }: { channelId: string; label: string }) {
   const qc = useQueryClient();
   const save = useServerFn(saveBolCredentials);
-  const testWrite = useServerFn(testBolStockWriteSameValue);
   const [cid, setCid] = useState("");
   const [secret, setSecret] = useState("");
   const m = useMutation({
@@ -533,14 +531,6 @@ function InlineConnectForm({ channelId, label }: { channelId: string; label: str
       if (r.ok) toast.success(`تم ربط ${label} بنجاح`);
       else toast.error(`رفض bol.com بيانات الدخول: ${r.error}`);
     },
-    onError: (e) => toast.error(errMsg(e)),
-  });
-  const t = useMutation({
-    mutationFn: () => testWrite({ data: { channelId } }),
-    onSuccess: (r) =>
-      r.ok
-        ? toast.success(`تجربة كتابة المخزون نجحت: ${r.stock} ← ${r.readBack} (نفس القيمة)`)
-        : toast.error(`قراءة التحقق مختلفة: ${r.stock} ← ${r.readBack}`),
     onError: (e) => toast.error(errMsg(e)),
   });
   return (
@@ -577,9 +567,9 @@ function InlineConnectForm({ channelId, label }: { channelId: string; label: str
         >
           {m.isPending ? "جارٍ التحقق…" : "حفظ وربط"}
         </Button>
-        <Button size="lg" variant="outline" disabled={t.isPending} onClick={() => t.mutate()}>
-          {t.isPending ? "جارٍ التجربة…" : "تجربة كتابة مخزون (نفس القيمة)"}
-        </Button>
+        <span className="self-center text-sm text-muted-foreground">
+          قراءة فقط. اختبار إعادة كتابة المخزون مقفل.
+        </span>
       </div>
     </div>
   );

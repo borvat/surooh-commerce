@@ -1,4 +1,11 @@
-import { createFileRoute, Outlet, redirect, Link, useNavigate } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  Outlet,
+  redirect,
+  Link,
+  useNavigate,
+  useLocation,
+} from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   Home,
@@ -103,6 +110,7 @@ const roleAr: Record<string, string> = {
 
 function Shell() {
   const { data: me } = useMe();
+  const location = useLocation();
   const qc = useQueryClient();
   const navigate = useNavigate();
   async function signOut() {
@@ -110,6 +118,15 @@ function Shell() {
     qc.clear();
     await supabase.auth.signOut();
     navigate({ to: "/auth", replace: true });
+  }
+  // Home page carries its own approved-image sidebar/layout (Sam, 2026-12-20).
+  if (location.pathname === "/dashboard") {
+    return (
+      <>
+        {me?.role ? <AutoSyncScheduler /> : null}
+        <Outlet />
+      </>
+    );
   }
   return (
     <div className="flex min-h-screen flex-col md:flex-row">

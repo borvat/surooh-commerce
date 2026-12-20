@@ -24,6 +24,7 @@ import { Route as AuthenticatedMappingsRouteImport } from './routes/_authenticat
 import { Route as AuthenticatedMotherStockRouteImport } from './routes/_authenticated/mother-stock'
 import { Route as AuthenticatedMothersRouteImport } from './routes/_authenticated/mothers'
 import { Route as AuthenticatedMovementsRouteImport } from './routes/_authenticated/movements'
+import { Route as AuthenticatedOrderFlowRouteImport } from './routes/_authenticated/order-flow'
 import { Route as AuthenticatedOrdersRouteImport } from './routes/_authenticated/orders'
 import { Route as AuthenticatedPhase2RouteImport } from './routes/_authenticated/phase2'
 import { Route as AuthenticatedPlatformRouteImport } from './routes/_authenticated/platform'
@@ -111,6 +112,11 @@ const AuthenticatedMovementsRoute = AuthenticatedMovementsRouteImport.update({
   path: '/movements',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedOrderFlowRoute = AuthenticatedOrderFlowRouteImport.update({
+  id: '/order-flow',
+  path: '/order-flow',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedOrdersRoute = AuthenticatedOrdersRouteImport.update({
   id: '/orders',
   path: '/orders',
@@ -178,6 +184,7 @@ export interface FileRoutesByFullPath {
   '/mother-stock': typeof AuthenticatedMotherStockRoute
   '/mothers': typeof AuthenticatedMothersRoute
   '/movements': typeof AuthenticatedMovementsRoute
+  '/order-flow': typeof AuthenticatedOrderFlowRoute
   '/orders': typeof AuthenticatedOrdersRoute
   '/phase2': typeof AuthenticatedPhase2Route
   '/platform': typeof AuthenticatedPlatformRoute
@@ -204,6 +211,7 @@ export interface FileRoutesByTo {
   '/mother-stock': typeof AuthenticatedMotherStockRoute
   '/mothers': typeof AuthenticatedMothersRoute
   '/movements': typeof AuthenticatedMovementsRoute
+  '/order-flow': typeof AuthenticatedOrderFlowRoute
   '/orders': typeof AuthenticatedOrdersRoute
   '/phase2': typeof AuthenticatedPhase2Route
   '/platform': typeof AuthenticatedPlatformRoute
@@ -232,6 +240,7 @@ export interface FileRoutesById {
   '/_authenticated/mother-stock': typeof AuthenticatedMotherStockRoute
   '/_authenticated/mothers': typeof AuthenticatedMothersRoute
   '/_authenticated/movements': typeof AuthenticatedMovementsRoute
+  '/_authenticated/order-flow': typeof AuthenticatedOrderFlowRoute
   '/_authenticated/orders': typeof AuthenticatedOrdersRoute
   '/_authenticated/phase2': typeof AuthenticatedPhase2Route
   '/_authenticated/platform': typeof AuthenticatedPlatformRoute
@@ -260,6 +269,7 @@ export interface FileRouteTypes {
     | '/mother-stock'
     | '/mothers'
     | '/movements'
+    | '/order-flow'
     | '/orders'
     | '/phase2'
     | '/platform'
@@ -286,6 +296,7 @@ export interface FileRouteTypes {
     | '/mother-stock'
     | '/mothers'
     | '/movements'
+    | '/order-flow'
     | '/orders'
     | '/phase2'
     | '/platform'
@@ -313,6 +324,7 @@ export interface FileRouteTypes {
     | '/_authenticated/mother-stock'
     | '/_authenticated/mothers'
     | '/_authenticated/movements'
+    | '/_authenticated/order-flow'
     | '/_authenticated/orders'
     | '/_authenticated/phase2'
     | '/_authenticated/platform'
@@ -439,6 +451,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedMovementsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/order-flow': {
+      id: '/_authenticated/order-flow'
+      path: '/order-flow'
+      fullPath: '/order-flow'
+      preLoaderRoute: typeof AuthenticatedOrderFlowRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/orders': {
       id: '/_authenticated/orders'
       path: '/orders'
@@ -524,6 +543,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedMotherStockRoute: typeof AuthenticatedMotherStockRoute
   AuthenticatedMothersRoute: typeof AuthenticatedMothersRoute
   AuthenticatedMovementsRoute: typeof AuthenticatedMovementsRoute
+  AuthenticatedOrderFlowRoute: typeof AuthenticatedOrderFlowRoute
   AuthenticatedOrdersRoute: typeof AuthenticatedOrdersRoute
   AuthenticatedPhase2Route: typeof AuthenticatedPhase2Route
   AuthenticatedPlatformRoute: typeof AuthenticatedPlatformRoute
@@ -548,6 +568,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedMotherStockRoute: AuthenticatedMotherStockRoute,
   AuthenticatedMothersRoute: AuthenticatedMothersRoute,
   AuthenticatedMovementsRoute: AuthenticatedMovementsRoute,
+  AuthenticatedOrderFlowRoute: AuthenticatedOrderFlowRoute,
   AuthenticatedOrdersRoute: AuthenticatedOrdersRoute,
   AuthenticatedPhase2Route: AuthenticatedPhase2Route,
   AuthenticatedPlatformRoute: AuthenticatedPlatformRoute,

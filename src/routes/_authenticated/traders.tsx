@@ -48,6 +48,9 @@ function TradersPage() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["traders"], queryFn: loadAll });
   const [openId, setOpenId] = useState<string | null>(null);
+  const [search, setSearch] = useState(
+    () => new URLSearchParams(window.location.search).get("search") ?? "",
+  );
   const [form, setForm] = useState({ name: "", email: "", country: "", phone: "" });
   const [price, setPrice] = useState({ mother: "", amount: "", qty: "", ship: "pakket" });
   const [invoice, setInvoice] = useState({
@@ -59,6 +62,24 @@ function TradersPage() {
   });
   const [po, setPo] = useState({ mother: "", qty: "", amount: "" });
   const d = q.data;
+  const visibleSuppliers = (d?.suppliers ?? []).filter((sup: Row) => {
+    const t = search.trim().toLowerCase();
+    if (!t) return true;
+    if (
+      String(sup.name ?? "")
+        .toLowerCase()
+        .includes(t)
+    )
+      return true;
+    const linked = (d?.supplier_product_prices ?? []).filter(
+      (pr: Row) => pr.supplier_id === sup.id,
+    );
+    return linked.some((pr: Row) =>
+      String((d?.mother_products ?? []).find((m: Row) => m.id === pr.mother_id)?.name ?? "")
+        .toLowerCase()
+        .includes(t),
+    );
+  });
   const suppliers: Row[] = useMemo(() => d?.suppliers ?? [], [d]);
   const prices: Row[] = useMemo(() => d?.supplier_product_prices ?? [], [d]);
   const invoices: Row[] = useMemo(() => d?.supplier_invoices ?? [], [d]);
@@ -128,9 +149,28 @@ function TradersPage() {
           </Button>
         </div>
       </Card>
+      <div className="mb-3 flex gap-2">
+        <Input
+          placeholder="بحث بتاجر أو منتج لإعادة طلبه"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+        {search && (
+          <Button variant="outline" onClick={() => setSearch("")}>
+            عرض الكل
+          </Button>
+        )}
+      </div>
       <Table head={["التاجر", "البيانات", "حجم الشغل", "مدفوع / متبقٍ", "منتجات", ""]}>
-        {suppliers.length === 0 && <Empty cols={6} text="لا تجار بعد" />}
-        {suppliers.map((s) => [
+        {visibleSuppliers.length === 0 && (
+          <Empty
+            cols={6}
+            text={
+              search ? "لا تاجر مرتبط بهذا المنتج بعد — أضف تاجراً واربطه بسعر شراء" : "لا تجار بعد"
+            }
+          />
+        )}
+        {visibleSuppliers.map((s: Row) => [
           <tr key={s.id}>
             <td className="px-4 py-3 font-medium">
               <button

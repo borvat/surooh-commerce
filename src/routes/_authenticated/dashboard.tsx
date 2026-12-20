@@ -248,6 +248,7 @@ function HomePage() {
         qty: num(b.quantity),
         amount: eur(b.amountCents),
         img: m?.image_url ?? c?.bol_image_url ?? l?.image_url ?? null,
+        q: m?.platform_code ?? m?.sku ?? b.ean ?? undefined,
         bar: BARS[i]!,
         width: Math.max(10, (b.quantity / maxQ) * 100),
       };
@@ -264,24 +265,41 @@ function HomePage() {
         sub: `خطأ مزامنة: ${String(c.sync_error ?? "").slice(0, 60)}`,
         badge: "!",
         tone: "#dc2626",
+        href: "/channels",
       })),
       ...reviewMothers.map((m) => ({
         title: m.name,
         sub: "لازم مراجعة — سعر شراء أو مصاريف ناقصة",
         badge: "!",
         tone: "#d97706",
+        href: `/mothers?filter=review&search=${encodeURIComponent(m.platform_code ?? m.sku ?? m.name)}`,
       })),
     ].slice(0, 3),
     zero: zero.slice(0, 2).map((m) => ({
       title: m.name,
       sub: "نفد المخزون",
       img: m.image_url ?? "",
+      href: `/mothers?filter=zero&search=${encodeURIComponent(m.platform_code ?? m.sku ?? m.name)}`,
+      orderHref: `/traders?search=${encodeURIComponent(m.name)}`,
     })),
     reorder: reorder.slice(0, 2).map((m) => ({
       title: m.name,
       sub: `متبقي ${num(Math.max(0, (m.on_hand ?? 0) - (m.reserved ?? 0)))} قطع`,
       img: m.image_url ?? "",
+      href: `/mothers?search=${encodeURIComponent(m.platform_code ?? m.sku ?? m.name)}`,
+      orderHref: `/traders?search=${encodeURIComponent(m.name)}`,
     })),
+    // Live search index from official mothers + their bol children:
+    // name, SKU, platform code and every child EAN are searchable.
+    searchIndex: mothers.map((m) => {
+      const kids = children.filter((c) => c.mother_id === m.id);
+      return {
+        name: m.name,
+        sub: [m.platform_code, m.sku, kids[0]?.ean].filter(Boolean).join(" | "),
+        img: m.image_url ?? kids.find((c) => c.bol_image_url)?.bol_image_url ?? null,
+        q: m.platform_code ?? m.sku ?? kids[0]?.ean ?? m.name,
+      };
+    }),
   };
-  return <HomeApproved data={data} />;
+  return <HomeApproved data={data} onRefresh={() => void q.refetch()} />;
 }

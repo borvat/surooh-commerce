@@ -1,3 +1,4 @@
+import { deliveredEvent } from "./bol-records";
 import type { Line, RecordRow, Sale } from "./commerce";
 import { todayRows, groupBy } from "./commerce";
 import { tradingZone } from "./home-bol-orders";
@@ -33,7 +34,12 @@ export function dateWindow(value: string, now = new Date()) {
 type Shipment = {
   orderId?: string;
   order?: { orderId?: string };
-  transport?: { trackAndTrace?: string; transporterCode?: string };
+  transport?: {
+    trackAndTrace?: string;
+    transporterCode?: string;
+    shippingLabelId?: string;
+    transportEvents?: { eventCode?: string }[];
+  };
   shipmentItems?: { orderId?: string }[];
   shipmentReference?: string;
   shipmentId?: string;
@@ -46,7 +52,10 @@ export function shipmentView(row: RecordRow) {
     tracking: data?.transport?.trackAndTrace ?? null,
     carrier: data?.transport?.transporterCode ?? null,
     reference: data?.shipmentReference ?? null,
-    delivered: data?.status?.toUpperCase() === "DELIVERED",
+    label: data?.transport?.shippingLabelId ?? null,
+    delivered:
+      data?.status?.toUpperCase() === "DELIVERED" ||
+      !!data?.transport?.transportEvents?.some((event) => deliveredEvent(event.eventCode)),
   };
 }
 type ReturnItem = {
@@ -56,6 +65,8 @@ type ReturnItem = {
   ean?: string;
   product?: { title?: string; ean?: string };
   quantity?: number;
+  expectedQuantity?: number;
+  title?: string;
   fulfilmentMethod?: string;
   returnReason?: { mainReason?: string };
 };
@@ -66,10 +77,10 @@ export function returnView(row: RecordRow) {
     key: r.rmaId ?? r.returnItemId ?? "",
     ref: r.orderId ?? data?.orderId ?? null,
     code: r.ean ?? r.product?.ean ?? "",
-    title: r.product?.title ?? "",
+    title: r.product?.title ?? r.title ?? "",
     reason: r.returnReason?.mainReason ?? "",
     method: r.fulfilmentMethod ?? data?.fulfilmentMethod,
-    qty: r.quantity ?? 1,
+    qty: r.expectedQuantity ?? r.quantity ?? null,
     record: row,
   }));
 }

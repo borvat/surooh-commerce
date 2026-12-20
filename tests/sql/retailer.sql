@@ -20,6 +20,12 @@ begin
  assert (select inventory_status='external' from bol_readonly_records where channel_id=ch and external_id='external');
  assert (select inventory_status='archived' from bol_readonly_records where channel_id=ch and external_id='history');
  assert (select mother_available(m)=500 from mother_products m where m.id=base);
+ -- A backfilled order predating the product's opening balance needs review.
+ update sales_channels set inventory_from=now()-interval '10 minutes' where id=ch;
+ insert into bol_readonly_records(organization_id,channel_id,external_id,kind,occurred_at,status,raw)
+  values(org,ch,'earlier','order',now()-interval '10 seconds','OPEN',payload);
+ assert (select inventory_status='review' and inventory_note is not null from bol_readonly_records where channel_id=ch and external_id='earlier');
+ assert (select mother_available(m)=500 from mother_products m where m.id=base);
  insert into bol_readonly_records(organization_id,channel_id,external_id,kind,occurred_at,status,raw)
   values(org,ch,'match','order',now(),'OPEN',payload) returning id into rec;
  select inventory_note into info from bol_readonly_records where id=rec;
@@ -53,6 +59,19 @@ begin
   values(org,ch,'incomplete','order',now(),'OPEN',jsonb_set(payload,'{orderItems,1}',
     '{"orderItemId":"002","quantity":1,"fulfilment":{"method":"FBR"}}')) returning id into rec;
  assert (select inventory_status='review' from bol_readonly_records where id=rec);
+ assert (select on_hand=497 and reserved=0 from mother_products where id=base);
+ insert into bol_readonly_records(organization_id,channel_id,external_id,kind,occurred_at,status,raw)
+  values(org,ch,'bulk-return','order',now(),'SHIPPED',jsonb_set(payload,'{orderItems,0,quantityShipped}','2')) returning id into rec;
+ assert (select on_hand=491 from mother_products where id=base);
+ insert into bol_readonly_records(organization_id,channel_id,external_id,kind,occurred_at,status,raw)
+  values(org,ch,'ret2','return',now(),'open','{"fulfilmentMethod":"FBR","returnItems":[{"rmaId":"missing","orderId":"bulk-return","ean":"12345678"},{"rmaId":"b","orderId":"bulk-return","ean":"12345678","expectedQuantity":2}]}') returning id into ret;
+ begin
+  perform inspect_retail_return(ret,'missing','restock');
+  assert false,'no known quantity';
+ exception when raise_exception then null; end;
+ perform inspect_retail_return(ret,'b','restock');
+ perform inspect_retail_return(ret,'b','restock');
+ assert (select quantity=2 from return_inspections where record_id=ret);
  assert (select on_hand=497 and reserved=0 from mother_products where id=base);
 end $$;
 rollback;

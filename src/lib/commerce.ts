@@ -4,6 +4,7 @@ import {
   bolOrderAmountCents,
   effectiveQty,
   isFbb,
+  lineCommissionCents,
   unshipped,
   type BolOrderItem,
 } from "./bol-order-items";
@@ -273,11 +274,14 @@ export function salesIndex(
           ? purchase * pack
           : null;
       const ship = snap ? snap.unit_shipping_cents : m?.shipping_cents;
-      const commission = snap ? snap.unit_commission_cents : m?.commission_cents;
+      const commission = lineCommissionCents(
+        item,
+        snap ? snap.unit_commission_cents : m?.commission_cents,
+      );
       const profit =
         amount == null || cost == null || ship == null || commission == null
           ? null
-          : amount - (cost + ship + commission) * units;
+          : amount - (cost + ship) * units - commission;
       return {
         key: m?.id ?? `${row.channel_id}:${code}`,
         mother: m,
@@ -291,7 +295,7 @@ export function salesIndex(
         missingPurchase: cost == null,
         purchase: cost == null ? null : cost * units,
         shipping: ship == null ? null : ship * units,
-        commission: commission == null ? null : commission * units,
+        commission,
         snapshot: snap,
         traderId: snap?.trader_id ?? m?.supplier_id ?? null,
         fulfilment: item.fulfilment?.method ?? item.fulfilmentMethod ?? offer?.fulfillment ?? "—",
@@ -465,3 +469,23 @@ export const homeLinks = (source: string) => ({
   trader: (id: string) => "/traders?mother=" + encodeURIComponent(id),
   mother: (id: string) => "/mothers?item=" + encodeURIComponent(id),
 });
+
+export function unknownOrders(
+  channels:
+    | Pick<Channel, "status" | "organization_id" | "provider" | "is_demo" | "last_order_sync_at">[]
+    | undefined,
+  source: string,
+  org: string,
+) {
+  return (
+    source !== "manual" &&
+    !!channels?.some(
+      (c) =>
+        !c.is_demo &&
+        c.provider === "bol" &&
+        (c.status === "connected" || c.status === "paused") &&
+        !c.last_order_sync_at &&
+        (!org || c.organization_id === org),
+    )
+  );
+}

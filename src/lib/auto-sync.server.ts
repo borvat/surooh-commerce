@@ -4,6 +4,8 @@
 // /api/cron/bol-sync endpoint (external scheduler, SYNC_CRON_SECRET).
 import { unshipped, isFbb, type BolOrderItem } from "./bol-order-items";
 import { isSyncDue } from "./auto-sync";
+import type { Json } from "@/integrations/supabase/types";
+import { normalizedFees, type SourceRow, type FeeQuote } from "./bol-records";
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -19,18 +21,7 @@ export type SyncRunResult = {
   error?: string;
 };
 
-async function loadToken(channelId: string): Promise<string> {
-  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  const { decryptSecret, bolToken } = await import("./bol.server");
-  const { data: cred } = await supabaseAdmin
-    .from("channel_credentials")
-    .select("*")
-    .eq("channel_id", channelId)
-    .maybeSingle();
-  if (!cred) throw new Error("No bol.com login details saved for this account yet");
-  return bolToken(cred.client_id, await decryptSecret(cred.secret_ciphertext, cred.secret_iv));
-}
-
+import { approvedReader, readerToken } from "./bol-reader.server";
 /** Sync one channel now (offers/stock + orders). Lock prevents overlap. */
 export async function syncChannelNow(
   channelId: string,
@@ -43,8 +34,8 @@ export async function syncChannelNow(
     .eq("id", channelId)
     .maybeSingle();
   if (!ch) return { channelId, ok: false, error: "Account not found" };
-  if (ch.status === "paused" || !ch.active || ch.is_demo)
-    return { channelId, ok: false, skipped: "account paused or inactive" };
+  if (!approvedReader(ch))
+    return { channelId, ok: false, skipped: "channel outside approved read scope" };
   const chan = ch as typeof ch & {
     store_name?: string | null;
     sync_status?: string;
@@ -72,7 +63,8 @@ export async function syncChannelNow(
     // are refused in src/lib/bol-mcp.ts before any network call, so this
     // sync can never write to bol. Sam 2026-12-20.
     const { pullBolMcpReadonly, callBolMcpTool } = await import("./bol-mcp.server");
-    const token = await loadToken(channelId);
+    const until = started + 48000;
+    const token = await readerToken(channelId, until);
     type KnownOrder = {
       external_id: string;
       status: string;
@@ -105,12 +97,55 @@ export async function syncChannelNow(
         .filter((r) => r.raw?.orderItems?.length)
         .map((r) => [r.external_id, r.raw!.orderItems!]),
     );
+    const full = trigger !== "auto" && trigger !== "cron";
+    const knownShipments = new Map<string, SourceRow>();
+    if (full || new Date().getMinutes() % 2 === 0) {
+      for (let start = 0; ; start += 500) {
+        const { data, error } = await supabaseAdmin
+          .from("bol_readonly_records")
+          .select("external_id,raw")
+          .eq("channel_id", channelId)
+          .eq("kind", "shipment")
+          .order("external_id")
+          .range(start, start + 499);
+        if (error) throw new Error(error.message);
+        for (const row of data ?? [])
+          if (row.raw && typeof row.raw === "object" && !Array.isArray(row.raw))
+            knownShipments.set(row.external_id, row.raw);
+        if ((data ?? []).length < 500) break;
+      }
+    }
     const pull = await pullBolMcpReadonly(token, fetch, knownOrderAmounts, {
-      full: trigger !== "auto" && trigger !== "cron",
+      full,
+      until,
+      invoiceRequests: true,
+      knownShipments,
       knownOrderItems,
+      knownHeaders: new Map(knownRows.map((r) => [r.external_id, r.raw ?? {}])),
       knownOpenIds: new Set(knownRows.filter((r) => r.status === "OPEN").map((r) => r.external_id)),
     });
     const readonlyErrors = [...pull.errors];
+    const observe = async (source: string, rows: Json) => {
+      const { error } = await supabaseAdmin.rpc("apply_retail_observations", {
+        _channel: channelId,
+        _run: String(run),
+        _source: source,
+        _rows: rows,
+      });
+      if (error) readonlyErrors.push(source + ": " + error.message);
+    };
+    if (pull.successful.includes("inventory"))
+      await observe(
+        "inventory",
+        pull.inventory.map((r) => ({
+          ean: String(r["ean"] ?? ""),
+          units: typeof r["regularStock"] === "number" ? r["regularStock"] : null,
+        })),
+      );
+    if (pull.successful.includes("invoice_requests")) {
+      for (let start = 0; start < pull.invoiceRequests.length; start += 50)
+        await observe("invoice_requests", pull.invoiceRequests.slice(start, start + 50));
+    }
 
     // Shop identity (name/rating) via get_retailer_information.
     const info = pull.retailer as { displayName?: string } | null;
@@ -153,7 +188,9 @@ export async function syncChannelNow(
           { onConflict: "channel_id,kind,external_id" },
         )
         .select("id");
-      if (error) readonlyErrors.push(`bol_readonly_records: ${error.message}`);
+      if (error)
+        for (const kind of new Set(chunk.map((r) => r.kind)))
+          readonlyErrors.push(kind + "s: " + error.message);
       readonlyImported += upserted?.length ?? 0;
     }
 
@@ -202,60 +239,22 @@ export async function syncChannelNow(
     // manual enrichment too. Sam caught the missing photos.)
     let offersImported = 0;
     let imagesImported = 0;
-    const listingCols = "external_offer_id, external_ean, product_id, bol_product_id";
-    const noPhotoIds: string[] = [];
-    for (let from = 0; ; from += 1000) {
-      const { data: page } = await supabaseAdmin
-        .from("products")
-        .select("id")
-        .eq("organization_id", ch.organization_id)
-        .is("image_url", null)
-        .order("created_at", { ascending: true })
-        .range(from, from + 999);
-      noPhotoIds.push(...(page ?? []).map((r) => r.id));
-      if (!page || page.length < 1000) break;
-    }
-    type ListingRow = {
-      external_offer_id: string | null;
-      external_ean: string | null;
-      product_id: string | null;
-      bol_product_id: string | null;
+    let rateLimited = pull.rateLimited || readonlyErrors.some((e) => e.includes("[429]"));
+    const markLimited = () => {
+      rateLimited = true;
     };
-    let listings: ListingRow[] = [];
-    // bol already rate-limited this run: do not pile the offer/photo
-    // phase on top; next minute retries with a clean budget.
-    const rateLimited = pull.rateLimited || readonlyErrors.some((e) => e.includes("[429]"));
-    if (rateLimited) readonlyErrors.push("offers phase skipped: bol 429 this run");
-    if (!rateLimited && noPhotoIds.length) {
-      const { data } = await supabaseAdmin
-        .from("channel_listings")
-        .select(listingCols)
-        .eq("channel_id", channelId)
-        .eq("active", true)
-        .not("external_offer_id", "is", null)
-        .in("product_id", noPhotoIds.slice(0, 500))
-        .order("enriched_at", { ascending: true, nullsFirst: true })
-        .limit(50);
-      listings = (data ?? []) as ListingRow[];
-    }
-    if (!rateLimited && listings.length < 50) {
-      const { data } = await supabaseAdmin
-        .from("channel_listings")
-        .select(listingCols)
-        .eq("channel_id", channelId)
-        .eq("active", true)
-        .not("external_offer_id", "is", null)
-        .order("enriched_at", { ascending: true, nullsFirst: true })
-        .limit(50);
-      const seen = new Set(listings.map((l) => l.external_offer_id));
-      listings = [
-        ...listings,
-        ...((data ?? []) as ListingRow[]).filter((l) => !seen.has(l.external_offer_id)),
-      ].slice(0, 50);
-    }
+    const options = { until, stop: () => rateLimited };
+    const batch =
+      rateLimited || Date.now() >= until
+        ? null
+        : await supabaseAdmin.rpc("catalog_refresh_batch", { _channel: channelId });
+    if (!batch)
+      readonlyErrors.push(rateLimited ? "offers: skipped after 429" : "offers: انتهت مهلة التحديث");
+    if (batch?.error) readonlyErrors.push("offers: " + batch.error.message);
+    const listings = batch?.data ?? [];
     if (listings.length) {
       const { pickBolPrimaryImageUrl } = await import("./bol-mcp");
-      const noPhoto = new Set(noPhotoIds);
+      const fees: FeeQuote[] = [];
       // One assets/product-ids call per EAN per run, shared across offers.
       const imageByEan = new Map<string, Promise<string | null>>();
       const bpidByEan = new Map<string, Promise<string | null>>();
@@ -263,7 +262,14 @@ export async function syncChannelNow(
         if (!imageByEan.has(ean))
           imageByEan.set(
             ean,
-            callBolMcpTool(token, "get_product_assets", { ean, usage: "PRIMARY" })
+            callBolMcpTool(
+              token,
+              "get_product_assets",
+              { ean, usage: "PRIMARY" },
+              fetch,
+              markLimited,
+              options,
+            )
               .then((r) => pickBolPrimaryImageUrl(r))
               .catch((e) => {
                 readonlyErrors.push(
@@ -278,26 +284,47 @@ export async function syncChannelNow(
         if (!bpidByEan.has(ean))
           bpidByEan.set(
             ean,
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            callBolMcpTool<any>(token, "get_product_ids", { ean })
+            callBolMcpTool<{ bolProductId?: string }>(
+              token,
+              "get_product_ids",
+              { ean },
+              fetch,
+              markLimited,
+              options,
+            )
               .then((r) =>
                 r?.bolProductId && /^\d+$/.test(String(r.bolProductId))
                   ? String(r.bolProductId)
                   : null,
               )
-              .catch(() => null),
+              .catch((e) => {
+                readonlyErrors.push("product_ids: " + msg(e));
+                return null;
+              }),
           );
         return bpidByEan.get(ean)!;
       };
       const payload: Record<string, unknown>[] = [];
       for (let i = 0; i < listings.length; i += 2) {
-        if (Date.now() - started > 48000 || readonlyErrors.some((e) => e.includes("[429]"))) break;
+        if (Date.now() >= until || rateLimited) {
+          readonlyErrors.push("offers: تأجّلت بقية دفعة العروض");
+          break;
+        }
         await Promise.all(
           listings.slice(i, i + 2).map(async (l) => {
             const offerId = l.external_offer_id!;
             try {
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              const o = await callBolMcpTool<any>(token, "get_offer", { offerId });
+              const o = await callBolMcpTool<{
+                offerId?: string;
+                ean?: string;
+                pricing?: { bundlePrices?: { quantity?: number; unitPrice?: number }[] };
+                store?: { productTitle?: string; visible?: { countryCode?: string }[] };
+                condition?: { name?: string };
+                stock?: { amount?: number; correctedStock?: number };
+                onHoldByRetailer?: boolean;
+              }>(token, "get_offer", { offerId }, fetch, markLimited, options);
+              if (!o?.offerId || o.offerId !== offerId)
+                throw new Error("Missing or mismatched offer ID");
               const single =
                 o.pricing?.bundlePrices?.find(
                   (b: { quantity?: number }) => (b.quantity ?? 1) === 1,
@@ -306,10 +333,17 @@ export async function syncChannelNow(
                 .map((v: { countryCode?: string }) => v.countryCode)
                 .filter(Boolean);
               const ean: string | null = o.ean ?? l.external_ean ?? null;
-              const needsPhoto = !!l.product_id && noPhoto.has(l.product_id);
+              const needsPhoto = l.needs_photo;
+              if (ean && typeof single?.unitPrice === "number" && single.unitPrice > 0)
+                fees.push({
+                  offer: offerId,
+                  ean,
+                  unitPrice: single.unitPrice,
+                  condition: o.condition?.name ?? "NEW",
+                });
               const imageUrl = ean && needsPhoto ? await fetchImage(ean) : null;
               const bolProductId = ean && !l.bol_product_id ? await fetchBpid(ean) : null;
-              if (imageUrl) imagesImported++;
+
               payload.push({
                 offerId: o.offerId ?? offerId,
                 title: o.store?.productTitle ?? null,
@@ -338,19 +372,53 @@ export async function syncChannelNow(
           _rows: chunk as never,
         });
         if (error) readonlyErrors.push(`apply_bol_enrichment: ${error.message}`);
-        else offersImported += chunk.length;
+        else {
+          offersImported += chunk.length;
+          imagesImported += chunk.filter((r) => r["imageUrl"]).length;
+        }
       }
+      if (fees.length && !rateLimited && Date.now() < until) {
+        try {
+          const commissionQueries = Array.from(
+            new Map(
+              fees.map(({ ean, condition, unitPrice }) => [
+                [ean, condition, unitPrice].join("|"),
+                { ean, condition, unitPrice },
+              ]),
+            ).values(),
+          );
+          const result = await callBolMcpTool(
+            token,
+            "get_bulk_commissions",
+            { commissionQueries },
+            fetch,
+            markLimited,
+            options,
+          );
+          const quotes = normalizedFees(fees, result);
+          if (quotes.length) await observe("commissions", quotes);
+          if (quotes.length === fees.length) pull.successful.push("commissions");
+          else readonlyErrors.push("commissions: لم ترد جميع العمولات");
+        } catch (e) {
+          readonlyErrors.push("commissions: " + msg(e));
+        }
+      } else if (fees.length) readonlyErrors.push("commissions: تأجّل جلب العمولات");
     }
+    if (rateLimited && !readonlyErrors.some((e) => e.includes("429")))
+      readonlyErrors.push("offers: تجاوز حد الطلبات [429]");
 
     const successful = pull.successful.filter(
       (name) =>
         !readonlyErrors.some(
-          (error) => error.startsWith(name) || error.startsWith("bol_readonly_records"),
+          (error) =>
+            error.startsWith(name) || (name === "tracking" && error.startsWith("shipments:")),
         ),
     );
     if (
       offersImported > 0 &&
-      !readonlyErrors.some((e) => /get_offer|apply_bol_enrichment|offers:/.test(e))
+      !readonlyErrors.some((e) =>
+        /get_offer|get_product_assets|product_ids:|apply_bol_enrichment|offers:/.test(e),
+      )
     )
       successful.push("offers");
     const partial = readonlyErrors.length > 0;
@@ -398,7 +466,7 @@ export async function runDueAutoSyncs(
   if (orgId) q = q.eq("organization_id", orgId);
   const { data: channels, error } = await q;
   if (error) throw new Error(error.message);
-  const due = (channels ?? []).filter((c) => isSyncDue(c));
+  const due = (channels ?? []).filter((c) => approvedReader(c) && isSyncDue(c));
   const results: SyncRunResult[] = [];
   for (const c of due) results.push(await syncChannelNow(c.id, trigger));
   return results;

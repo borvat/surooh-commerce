@@ -42,8 +42,9 @@ begin
     if m.status='retired' then return null; end if;
   end if;
   select max(coalesce(bol_corrected_stock,bol_stock)) into official
-    from channel_listings where organization_id=l.organization_id and product_id=p.id and active
-      and fulfillment_method='FBR' and (raw->>'demo') is distinct from 'true';
+    from channel_listings v join sales_channels h on h.id=v.channel_id and h.organization_id=v.organization_id
+    where v.organization_id=l.organization_id and v.product_id=p.id and v.active and h.active and h.provider='bol'
+      and not h.is_demo and v.fulfillment_method='FBR' and (v.raw->>'demo') is distinct from 'true';
   if m.id is null then
     candidate:=p.sku;
     if exists(select from mother_products where organization_id=l.organization_id and sku=candidate) then
@@ -57,7 +58,7 @@ begin
     created:=true;
   elsif m.kind='standard' and m.source_product_id=p.id then
     if official is not null and m.reserved=0 and
-      ((m.stock_pending and m.on_hand=0) or (m.seed_transaction=txid_current() and m.seed_quantity=m.on_hand)) then
+      ((m.stock_pending and m.on_hand=0) or (kid.id is null and m.seed_transaction=txid_current() and m.seed_quantity=m.on_hand and official>m.on_hand)) then
       update mother_products set on_hand=official, seed_quantity=official,
         seed_transaction=txid_current(),stock_pending=false where id=m.id;
     end if;

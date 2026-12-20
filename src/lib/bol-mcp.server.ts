@@ -20,60 +20,24 @@ const V10_JSON = "application/vnd.retailer.v10+json";
 
 export type BolMcpFetch = typeof fetch;
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-/** Retry-After header (seconds or HTTP date) -> ms, capped at 30s. */
-export function retryAfterMs(header: string | null, attempt: number): number {
-  const cap = 30_000;
-  if (header) {
-    const secs = Number(header);
-    if (Number.isFinite(secs)) return Math.min(cap, Math.max(0, secs * 1000));
-    const at = Date.parse(header);
-    if (!Number.isNaN(at)) return Math.min(cap, Math.max(0, at - Date.now()));
-  }
-  // Exponential backoff with jitter when bol sends no Retry-After.
-  return Math.min(cap, 1000 * 2 ** attempt + Math.random() * 500);
-}
-
-// Global bol rate gate: at most 2 calls in flight and >=200ms between
-// call starts, across every source and the offer/photo phase. Parallel
-// sources + 4 order details + 5 offers x3 calls burst past bol's limit
-// and earned HTTP 429 live (Sam 2026-12-20); the gate is the fix, not
-// hoping each caller stays polite.
-let bolInFlight = 0;
-let bolLastStart = 0;
-const bolWaiters: (() => void)[] = [];
-async function bolGate<T>(run: () => Promise<T>): Promise<T> {
-  while (bolInFlight >= 2) await new Promise<void>((r) => bolWaiters.push(r));
-  bolInFlight++;
-  try {
-    // Reserve the slot synchronously, before yielding to a second caller.
-    const start = Math.max(Date.now(), bolLastStart + 200);
-    bolLastStart = start;
-    if (start > Date.now()) await sleep(start - Date.now());
-    return await run();
-  } finally {
-    bolInFlight--;
-    bolWaiters.shift()?.();
-  }
-}
-
-/** Call one internal bol MCP read tool. Write tools throw before fetch.
- *  HTTP 429/5xx retry with Retry-After / exponential backoff (3 tries). */
+import { retailerRead, type RequestOptions } from "./bol-transport.server";
+export { retryAfterMs } from "./bol-transport.server";
 export async function callBolMcpTool<T = unknown>(
   token: string,
   tool: string,
   args: Record<string, unknown> = {},
   fetchFn: BolMcpFetch = fetch,
   onLimited?: () => void,
+  options: RequestOptions = {},
 ): Promise<T> {
   const req = buildBolMcpRequest(tool, args);
-  for (let attempt = 0; ; attempt++) {
-    const res = await bolGate(() =>
+  return retailerRead(
+    "MCP " + tool,
+    (signal) =>
       fetchFn(`${API}${req.path}`, {
         method: req.method,
-        // A hung bol request must never wedge the whole 1-minute sync.
-        signal: AbortSignal.timeout(20_000),
+        redirect: "error",
+        signal,
         headers: {
           Authorization: `Bearer ${token}`,
           Accept: V10_JSON,
@@ -82,21 +46,46 @@ export async function callBolMcpTool<T = unknown>(
         },
         ...(req.body !== undefined ? { body: JSON.stringify(req.body) } : {}),
       }),
-    );
-    const text = await res.text();
-    if (res.ok) {
+    async (res) => {
+      const text = await res.text();
       if (!text) return null as T;
       try {
         return JSON.parse(text) as T;
       } catch {
-        return text as T; // CSV/text tools (exports, labels, pick lists)
+        if (["get_offer_export", "get_unpublished_offer_report"].includes(tool)) return text as T;
+        throw new Error(`bol ${tool}: unexpected response format`);
       }
-    }
-    if (res.status === 429) onLimited?.();
-    const retryable = res.status === 429 || res.status >= 500;
-    if (!retryable || attempt >= 2) throw new Error(`bol MCP ${tool} failed [${res.status}]`);
-    await sleep(retryAfterMs(res.headers?.get?.("retry-after") ?? null, attempt));
-  }
+    },
+    { ...options, limited: onLimited ?? options.limited },
+  );
+}
+
+// Reading an already-issued label is separate from purchasing one.
+export async function existingShippingLabel(
+  token: string,
+  shippingLabelId: string,
+  fetchFn: BolMcpFetch = fetch,
+) {
+  if (!/^[a-zA-Z0-9-]{1,90}$/.test(shippingLabelId)) throw new Error("معرّف الملصق غير صالح");
+  const req = buildBolMcpRequest("get_shipping_label", { shippingLabelId });
+  return retailerRead(
+    "shipping label",
+    (signal) =>
+      fetchFn(API + req.path, {
+        signal,
+        method: req.method,
+        redirect: "error",
+        headers: { Authorization: "Bearer " + token, Accept: "application/vnd.retailer.v10+pdf" },
+      }),
+    async (res) => {
+      const limit = 8 * 1024 * 1024;
+      if (Number(res.headers.get("content-length")) > limit) throw new Error("حجم الملصق كبير");
+      const data = new Uint8Array(await res.arrayBuffer());
+      if (data.length > limit || new TextDecoder().decode(data.subarray(0, 5)) !== "%PDF-")
+        throw new Error("تعذّر التحقق من ملف الملصق");
+      return data;
+    },
+  );
 }
 
 export type BolMcpRecord = {
@@ -110,6 +99,7 @@ export type BolMcpRecord = {
 
 export type BolMcpPull = {
   retailer: Record<string, unknown> | null;
+  invoiceRequests: { shipment: string; ref: string; state: string }[];
   records: BolMcpRecord[];
   inventory: Record<string, unknown>[];
   errors: string[];
@@ -117,15 +107,22 @@ export type BolMcpPull = {
   rateLimited: boolean;
 };
 
-const cents = (v: unknown): number | null =>
-  typeof v === "number" && Number.isFinite(v) ? Math.round(v * 100) : null;
-
-const isoDay = (d: Date) => d.toISOString().slice(0, 10);
-
+import {
+  collectSourcePages,
+  deliveredEvent,
+  invoiceRows,
+  invoiceWindows,
+  normalizeInvoice,
+  normalizeReturn,
+  normalizeShipment,
+  objectRow,
+  sourceId,
+  type SourceRow,
+} from "./bol-records";
 /**
  * Pull everything home reads, directly through the internal MCP read tools:
  * retailer identity, orders (list + detail for value/best-sellers),
- * shipments/labels, returns, invoices (last 31 days — bol requires a
+ * shipments/labels, returns, invoices (six 31-day windows with a
  * period, a bare page param returned nothing), LVB inventory.
  * Each source is independent; a failing tool is reported, never fatal,
  * and nothing is ever written back to bol.
@@ -136,6 +133,11 @@ export async function pullBolMcpReadonly(
   knownOrderAmounts: Map<string, number> = new Map(),
   opts: {
     full?: boolean;
+    invoiceRequests?: boolean;
+    until?: number;
+    now?: Date;
+    knownShipments?: Map<string, SourceRow>;
+    knownHeaders?: Map<string, SourceRow>;
     knownOpenIds?: Set<string>;
     /** Stored detail orderItems per order id. Without these, a sync
      * that skips detail (amount already known) upserted the LIST
@@ -147,32 +149,54 @@ export async function pullBolMcpReadonly(
   // Auto runs every minute: heavy/rare sources rotate instead of all
   // firing every run (that burst is what earned 429 + a 6-minute run).
   // Manual/connect runs pull everything.
-  const minute = new Date().getMinutes();
+  const now = opts.now ?? new Date();
+  const minute = now.getMinutes();
   const full = opts.full ?? true;
   const want = {
     shipments: full || minute % 2 === 0,
     returns: full || minute % 2 === 1,
     invoices: full || minute % 15 === 0,
     inventory: full || minute % 15 === 7,
+    invoice_requests: opts.invoiceRequests === true && (full || minute % 5 === 1),
   };
   const records: BolMcpRecord[] = [];
+  const invoiceRequests: BolMcpPull["invoiceRequests"] = [];
   const inventory: Record<string, unknown>[] = [];
   const errors: string[] = [];
   let retailer: Record<string, unknown> | null = null;
   let rateLimited = false;
   const successful: string[] = [];
   const call = <T>(tool: string, args?: Record<string, unknown>) =>
-    callBolMcpTool<T>(token, tool, args, fetchFn, () => {
-      rateLimited = true;
-    });
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const rows = (v: any, key: string): any[] => (Array.isArray(v?.[key]) ? v[key] : []);
+    callBolMcpTool<T>(
+      token,
+      tool,
+      args,
+      fetchFn,
+      () => {
+        rateLimited = true;
+      },
+      { until: opts.until },
+    );
 
+  const readAll = async (tool: string, key: string, identity: (row: SourceRow) => string) => {
+    const rows = new Map<string, SourceRow>();
+    for (const fulfilmentMethod of ["FBR", "FBB"]) {
+      const result = await collectSourcePages(
+        key,
+        (page) => call(tool, { page, fulfilmentMethod }),
+        identity,
+      );
+      for (const row of result) rows.set(identity(row), row);
+    }
+    return [...rows.values()];
+  };
   const sources: [string, () => Promise<void>][] = [
     [
       "retailer",
       async () => {
-        retailer = await call<Record<string, unknown>>("get_retailer_information");
+        const row = objectRow(await call("get_retailer_information"));
+        if (!row["retailerId"] && !row["displayName"]) throw new Error("Missing retailer identity");
+        retailer = row;
       },
     ],
     [
@@ -198,7 +222,8 @@ export async function pullBolMcpReadonly(
               if (visited.has(signature)) throw new Error("Repeated page");
               visited.add(signature);
               for (const order of orders)
-                if (order.orderId) {
+                if (!order.orderId) throw new Error("Missing order ID");
+                else {
                   listed.push({ order, status });
                   if (status === "OPEN") open.add(String(order.orderId));
                 }
@@ -229,8 +254,18 @@ export async function pullBolMcpReadonly(
           ...need.map((o) => o.orderId),
           ...missing.slice(10),
         ].slice(0, 50);
+        if (missing.length + need.length > detailIds.length)
+          errors.push(
+            "orders: " +
+              (missing.length + need.length - detailIds.length) +
+              " تفاصيل بانتظار الدفعة التالية",
+          );
         const detailed = new Map<string, ListedOrder>();
         for (let i = 0; i < detailIds.length; i += 2) {
+          if (opts.until != null && Date.now() >= opts.until) {
+            errors.push("orders: انتهت مهلة التفاصيل");
+            break;
+          }
           await Promise.all(
             detailIds.slice(i, i + 2).map(async (id) => {
               try {
@@ -250,15 +285,21 @@ export async function pullBolMcpReadonly(
           const detail = detailed.get(id);
           // Fresh detail wins. Keep historical unit prices/title only for
           // matching lines; cancelled and shipped quantities stay current.
-          let items = mergeOrderItems(known(id), o.orderItems ?? [], false);
+          let items = mergeOrderItems(known(id), o.orderItems ?? [], true);
           if (detail) items = mergeOrderItems(items, detail.orderItems ?? [], false);
           if (!items.length) {
             errors.push("orders: missing line details");
             continue;
           }
           if (!openComplete && opts.knownOpenIds?.has(id) && !detail && !open.has(id)) continue;
-          const raw = { ...o, ...detail, orderItems: items };
+          const raw = { ...opts.knownHeaders?.get(id), ...o, ...detail, orderItems: items };
           const amount = bolOrderAmountCents(items);
+          if (
+            amount == null &&
+            !knownOrderAmounts.has(id) &&
+            !errors.some((e) => e.startsWith("orders: "))
+          )
+            errors.push("orders: مبالغ بعض البنود غير مثبتة");
           const status = orderState(items);
           records.push({
             kind: "order",
@@ -276,95 +317,101 @@ export async function pullBolMcpReadonly(
     [
       "shipments",
       async () => {
-        for (let page = 1; page <= (full ? 10 : 3); page++) {
-          const j = await call("list_shipments", { page });
-          const list = rows(j, "shipments");
-          for (const s of list) {
-            const id = s.shipmentId ?? s.id;
-            if (id == null) continue;
-            records.push({
-              kind: "shipment",
-              externalId: String(id),
-              status: s.transport?.trackAndTrace ?? s.shipmentReference ?? null,
-              amountCents: null,
-              occurredAt: s.shipmentDateTime ?? null,
-              raw: s,
-            });
-          }
-          if (list.length < 50) break;
+        const rows = await readAll("list_shipments", "shipments", (r) =>
+          sourceId(r["shipmentId"] ?? r["id"]),
+        );
+        const pending: { entry: BolMcpRecord; age: number }[] = [];
+        for (const row of rows) {
+          const id = sourceId(row["shipmentId"] ?? row["id"]);
+          const stored = opts.knownShipments?.get(id);
+          const entry: BolMcpRecord = normalizeShipment(row, stored);
+          records.push(entry);
+          const tracking = objectRow(entry.raw["transport"]);
+          const time = Date.parse(String(entry.raw["_detailAt"] ?? ""));
+          const closed =
+            Array.isArray(tracking["transportEvents"]) &&
+            tracking["transportEvents"].some((e) => deliveredEvent(e?.eventCode));
+          if (
+            !closed &&
+            tracking["transportId"] != null &&
+            (!Number.isFinite(time) || time < now.getTime() - 30 * 60000)
+          )
+            pending.push({ entry, age: Number.isFinite(time) ? time : 0 });
         }
+        pending.sort((a, b) => a.age - b.age);
+        const batch = pending.slice(0, 20);
+        for (const { entry } of batch) {
+          try {
+            const details = objectRow(await call("get_shipment", { shipmentId: entry.externalId }));
+            if (String(details["shipmentId"]) !== entry.externalId || !details["transport"])
+              throw new Error("Missing shipment detail");
+            Object.assign(
+              entry,
+              normalizeShipment(
+                { ...entry.raw, ...details, _detailAt: now.toISOString() },
+                entry.raw,
+              ),
+            );
+          } catch (e) {
+            errors.push("tracking: " + (e instanceof Error ? e.message : "unavailable"));
+            if (rateLimited) break;
+          }
+        }
+        if (pending.length > batch.length)
+          errors.push("tracking: " + (pending.length - batch.length) + " تفاصيل قيد التحديث");
+        else if (!errors.some((x) => x.startsWith("tracking:"))) successful.push("tracking");
       },
     ],
     [
       "returns",
       async () => {
-        for (let page = 1; page <= (full ? 10 : 3); page++) {
-          const j = await call("list_returns", { page });
-          const list = rows(j, "returns");
-          for (const r of list) {
-            const id = r.returnId ?? r.id;
-            if (id == null) continue;
-            records.push({
-              kind: "return",
-              externalId: String(id),
-              status: r.handledResult ?? (r.handled ? "handled" : "open"),
-              amountCents: null,
-              occurredAt: r.registrationDateTime ?? null,
-              raw: r,
-            });
-          }
-          if (list.length < 50) break;
-        }
+        const rows = await readAll("list_returns", "returns", (r) =>
+          sourceId(r["returnId"] ?? r["id"]),
+        );
+        records.push(...rows.map(normalizeReturn));
       },
     ],
     [
       "invoices",
       async () => {
-        // bol caps one call at 31 days and issues retailer invoices at
-        // month end, so walk 6 windows back (~6 months) — a single
-        // 30-day window can legitimately hold none and looked like zero.
-        const seen = new Set<string>();
-        for (let w = 0; w < (full ? 6 : 1); w++) {
-          const end = new Date(Date.now() - w * 31 * 86_400_000);
-          const start = new Date(end.getTime() - 30 * 86_400_000);
-          const j = await call("list_invoices", {
-            periodStartDate: isoDay(start),
-            periodEndDate: isoDay(end),
-          });
-          const list = Array.isArray(j)
-            ? j
-            : rows(j, "invoiceListItems").length
-              ? rows(j, "invoiceListItems")
-              : rows(j, "invoices");
-          for (const inv of list) {
-            const id = inv.invoiceId ?? inv.id;
-            if (id == null || seen.has(String(id))) continue;
-            seen.add(String(id));
-            const payable =
-              inv.legalMonetaryTotal?.payableAmount ?? inv.invoiceAmount ?? inv.amount;
-            records.push({
-              kind: "invoice",
-              externalId: String(id),
-              status: inv.invoiceType ?? null,
-              amountCents: cents(
-                typeof payable === "object" && payable !== null ? payable.value : payable,
-              ),
-              occurredAt: inv.issueDate ?? inv.invoiceDate ?? null,
-              raw: inv,
-            });
+        const all = new Map<string, BolMcpRecord>();
+        for (const window of invoiceWindows(now)) {
+          const page = await call("list_invoices", window);
+          for (const entry of invoiceRows(page)) {
+            const normalized = normalizeInvoice(entry);
+            if (!all.has(normalized.externalId)) all.set(normalized.externalId, normalized);
           }
         }
+        // Never promote a partial six-window read as complete.
+        records.push(...all.values());
+      },
+    ],
+    [
+      "invoice_requests",
+      async () => {
+        const rows = await collectSourcePages(
+          "invoiceRequests",
+          (page) => call("get_invoice_requests", { page, state: "ALL" }),
+          (r) => sourceId(r["shipmentId"]),
+        );
+        invoiceRequests.push(
+          ...rows.map((r) => ({
+            shipment: sourceId(r["shipmentId"]),
+            ref: sourceId(r["orderId"]),
+            state: sourceId(r["status"]),
+          })),
+        );
       },
     ],
     [
       "inventory",
       async () => {
-        for (let page = 1; page <= (full ? 20 : 5); page++) {
-          const j = await call("get_inventory", { page });
-          const list = rows(j, "inventory");
-          inventory.push(...list);
-          if (list.length < 50) break;
-        }
+        const rows = await collectSourcePages(
+          "inventory",
+          (page) => call("get_inventory", { page }),
+          (r) => sourceId(r["ean"]) + ":" + String(r["bsku"] ?? ""),
+        );
+        inventory.push(...rows);
       },
     ],
   ];
@@ -375,13 +422,21 @@ export async function pullBolMcpReadonly(
   sources.unshift(...sources.splice(1, 1));
   for (const [name, run] of sources) {
     if (name in want && !want[name as keyof typeof want]) continue;
+    if (rateLimited || (opts.until != null && Date.now() >= opts.until)) {
+      errors.push(name + ": تأجّل المصدر لباقي مهلة التحديث أو حد النداءات");
+      continue;
+    }
     try {
       const count = errors.length;
       await run();
-      if (count === errors.length) successful.push(name);
+      if (
+        count === errors.length ||
+        (name === "shipments" && errors.slice(count).every((e) => e.startsWith("tracking:")))
+      )
+        successful.push(name);
     } catch (e) {
       errors.push(`${name}: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
-  return { retailer, records, inventory, errors, successful, rateLimited };
+  return { retailer, records, inventory, invoiceRequests, errors, successful, rateLimited };
 }

@@ -35,7 +35,7 @@ begin
  select value into strict ret from jsonb_array_elements(r.raw->'returnItems')
   where coalesce(value->>'rmaId',value->>'returnItemId')=_item;
  ref:=coalesce(ret->>'orderId',r.raw->>'orderId');
- units:=coalesce((ret->>'quantity')::int,1);
+ units:=coalesce((ret->>'expectedQuantity')::int,(ret->>'quantity')::int);
  if upper(coalesce(ret->>'fulfilmentMethod',ret#>>'{fulfilment,method}',r.raw->>'fulfilmentMethod','')) in ('FBB','LVB')
    then raise exception 'المرتجع في عهدة المنصة'; end if;
  select * into sale from bol_readonly_records where organization_id=r.organization_id and channel_id=r.channel_id and kind='order' and external_id=ref;
@@ -49,7 +49,7 @@ begin
    select * into strict l from order_workflow_lines where workflow_id=o.id and line_ref=item_ref and organization_id=r.organization_id for update;
  exception when no_data_found or too_many_rows then raise exception 'تحتاج مطابقة بند المرتجع مع الطلب'; end;
  select coalesce(sum(quantity),0) into already from return_inspections where workflow_line_id=l.id;
- if units<1 or units+already>l.units_shipped then raise exception 'الكمية تتجاوز المشحون بعد المرتجعات'; end if;
+ if units is null or units<1 or units+already>l.units_shipped then raise exception 'الكمية تتجاوز المشحون بعد المرتجعات'; end if;
  insert into return_inspections(organization_id,record_id,return_item,workflow_line_id,outcome,quantity)
  values(r.organization_id,r.id,_item,l.id,_outcome,units) returning id into checked_id;
  if _outcome='restock' then perform set_sale_units(l.id,l.units_held,l.units_shipped,l.units_returned+units); end if;

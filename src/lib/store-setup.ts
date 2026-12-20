@@ -92,7 +92,9 @@ export const sources: Record<string, string> = {
   orders: "الطلبات",
   shipments: "الشحنات",
   returns: "المرتجعات",
-  inventory: "المخزون",
+  inventory: "مخزون bol",
+  tracking: "تتبّع الشحنات",
+  commissions: "عمولات العروض",
   invoices: "فواتير القناة",
   invoice_requests: "طلبات الفواتير",
 };

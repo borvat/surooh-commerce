@@ -14,6 +14,9 @@ export type BolOrderItem = {
   quantityCancelled?: number;
   unitPrice?: number;
   totalPrice?: number;
+  commission?: number;
+  latestChangedDateTime?: string;
+  cancellationRequest?: boolean;
   latestDeliveryDate?: string;
   expiryDate?: string;
   product?: { ean?: string; title?: string };
@@ -141,4 +144,15 @@ export function groupOrderPages(lists: { order: ListedOrder; status: OrderListSt
 export function orderState(items: BolOrderItem[]) {
   if (!items.length || items.some(unshipped)) return "OPEN";
   return items.some(effectiveQty) ? "SHIPPED" : "CANCELLED";
+}
+
+// v10 OrderOrderItem.commission covers all units of one order item.
+// Never multiply the official line charge by the number of units. A stale
+// pre-cancellation detail does not prove a revised charge.
+export function lineCommissionCents(item: BolOrderItem, unit: number | null | undefined) {
+  const n = effectiveQty(item);
+  if (!n) return 0;
+  if (item.commission != null && Number.isFinite(item.commission) && !item.quantityCancelled)
+    return Math.round(item.commission * 100);
+  return unit == null ? null : unit * n;
 }

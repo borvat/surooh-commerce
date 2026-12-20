@@ -504,6 +504,7 @@ export type Database = {
           bol_pack: number | null;
           bol_product_id: string | null;
           bol_stock: number | null;
+          catalog_checked_at: string | null;
           channel_id: string;
           condition: string | null;
           countries: string[] | null;
@@ -545,6 +546,7 @@ export type Database = {
           bol_pack?: number | null;
           bol_product_id?: string | null;
           bol_stock?: number | null;
+          catalog_checked_at?: string | null;
           channel_id: string;
           condition?: string | null;
           countries?: string[] | null;
@@ -585,6 +587,7 @@ export type Database = {
           bol_pack?: number | null;
           bol_product_id?: string | null;
           bol_stock?: number | null;
+          catalog_checked_at?: string | null;
           channel_id?: string;
           condition?: string | null;
           countries?: string[] | null;
@@ -1809,6 +1812,7 @@ export type Database = {
           channel: string;
           channel_id: string | null;
           child_sku: string | null;
+          commission_quoted_at: string | null;
           created_at: string;
           ean: string | null;
           fulfillment: string;
@@ -1823,6 +1827,8 @@ export type Database = {
           paused: boolean;
           pieces_from_mother: number;
           price_cents: number | null;
+          quoted_commission_cents: number | null;
+          quoted_price_cents: number | null;
           reference_conflict: boolean;
           seller_account: string;
           source_listing_id: string | null;
@@ -1842,6 +1848,7 @@ export type Database = {
           channel?: string;
           channel_id?: string | null;
           child_sku?: string | null;
+          commission_quoted_at?: string | null;
           created_at?: string;
           ean?: string | null;
           fulfillment?: string;
@@ -1856,6 +1863,8 @@ export type Database = {
           paused?: boolean;
           pieces_from_mother?: number;
           price_cents?: number | null;
+          quoted_commission_cents?: number | null;
+          quoted_price_cents?: number | null;
           reference_conflict?: boolean;
           seller_account: string;
           source_listing_id?: string | null;
@@ -1874,6 +1883,7 @@ export type Database = {
           channel?: string;
           channel_id?: string | null;
           child_sku?: string | null;
+          commission_quoted_at?: string | null;
           created_at?: string;
           ean?: string | null;
           fulfillment?: string;
@@ -1888,6 +1898,8 @@ export type Database = {
           paused?: boolean;
           pieces_from_mother?: number;
           price_cents?: number | null;
+          quoted_commission_cents?: number | null;
+          quoted_price_cents?: number | null;
           reference_conflict?: boolean;
           seller_account?: string;
           source_listing_id?: string | null;
@@ -3881,6 +3893,56 @@ export type Database = {
           },
           {
             foreignKeyName: "repricer_decisions_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      retail_invoice_requests: {
+        Row: {
+          channel_id: string;
+          observed_at: string;
+          order_reference: string;
+          organization_id: string;
+          shipment_id: string;
+          status: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          channel_id: string;
+          observed_at?: string;
+          order_reference: string;
+          organization_id: string;
+          shipment_id: string;
+          status: string;
+        };
+        Update: {
+          channel_id?: string;
+          observed_at?: string;
+          order_reference?: string;
+          organization_id?: string;
+          shipment_id?: string;
+          status?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "retail_invoice_requests_channel_id_fkey";
+            columns: ["channel_id"];
+            isOneToOne: false;
+            referencedRelation: "channel_summary";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "retail_invoice_requests_channel_id_fkey";
+            columns: ["channel_id"];
+            isOneToOne: false;
+            referencedRelation: "sales_channels";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "retail_invoice_requests_organization_id_fkey";
             columns: ["organization_id"];
             isOneToOne: false;
             referencedRelation: "organizations";
@@ -5970,6 +6032,10 @@ export type Database = {
         };
         Returns: number;
       };
+      apply_retail_observations: {
+        Args: { _channel: string; _rows: Json; _run: string; _source: string };
+        Returns: number;
+      };
       bootstrap_user: { Args: Record<PropertyKey, never>; Returns: string };
       can_operate: { Args: { _org: string }; Returns: boolean };
       can_purchase: { Args: { _org: string }; Returns: boolean };
@@ -5993,6 +6059,16 @@ export type Database = {
       catalog_batch: {
         Args: { _ids: string[]; _org: string; _status: string };
         Returns: number;
+      };
+      catalog_refresh_batch: {
+        Args: { _channel: string };
+        Returns: {
+          bol_product_id: string;
+          external_ean: string;
+          external_offer_id: string;
+          needs_photo: boolean;
+          product_id: string;
+        }[];
       };
       change_member: {
         Args: {
@@ -6199,6 +6275,10 @@ export type Database = {
       receive_goods: {
         Args: { _lines: Json; _location: string; _po: string };
         Returns: string;
+      };
+      record_offer_values: {
+        Args: { _channel_id: string; _rows: Json };
+        Returns: number;
       };
       refresh_child_recipe: { Args: { _child: string }; Returns: undefined };
       remove_member: {

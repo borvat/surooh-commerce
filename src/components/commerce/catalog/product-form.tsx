@@ -98,7 +98,7 @@ export function ProductForm({
           <ImageUpload
             src={photo === undefined ? product?.image : photo}
             {...(!locked && !bundle ? { onChange: upload } : {})}
-            size={standalone ? 86 : 242}
+            size={standalone ? 86 : bundle ? 164 : 242}
           />
           {!standalone && <small>صورة المنتج الرئيسي</small>}
         </div>
@@ -290,10 +290,28 @@ export function ProductForm({
               />
             </div>
           )}
+          {bundle && product && (
+            <div className="bundle-facts">
+              <div>
+                <small>عدد المجموعات الكاملة</small>
+                <b>{product.available}</b>
+              </div>
+              <div>
+                <small>المنتجات الفرعية</small>
+                <b>{product.children.filter((c) => c.pieces_from_mother === 1).length}</b>
+              </div>
+              <div>
+                <small>متغيرات الباكيتات</small>
+                <b>{product.children.filter((c) => c.pieces_from_mother > 1).length}</b>
+              </div>
+            </div>
+          )}
           {m && (
             <div className="controls muted">
               {standalone && <CopyText value={m.platform_code} />}
-              {m.supplier_id && <span>{companies?.find((s) => s.id === m.supplier_id)?.name}</span>}
+              {!bundle && m.supplier_id && (
+                <span>{companies?.find((s) => s.id === m.supplier_id)?.name}</span>
+              )}
             </div>
           )}
         </div>

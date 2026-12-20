@@ -229,6 +229,14 @@ export function ProductCard({
     edit(false);
     reset((n) => n + 1);
   };
+  const bottleneck = parts
+    .map((p) => ({ component: catalog.byId.get(p.component_mother_id), needed: p.qty_per_unit }))
+    .find(
+      ({ component, needed }) =>
+        component &&
+        (component.status === "active" ? Math.floor(catalog.quantity(component) / needed) : 0) ===
+          product.available,
+    );
   const salesVisible = salesReady && allowed("الطلبات");
   const [snap, freeze] = useState(product);
   const begin = () => {
@@ -339,6 +347,9 @@ export function ProductCard({
             })}
             <div className="panel part total-part">
               الكمية المتاحة للمجمعة<b>{product.available} وحدة</b>
+              {bottleneck?.component && (
+                <small>المكوّن المحدِّد للكمية · {bottleneck.component.name}</small>
+              )}
             </div>
           </div>
         </Panel>

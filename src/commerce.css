@@ -1373,6 +1373,12 @@ div:has(+ .commerce-dialog)[data-state="open"] {
   text-overflow: ellipsis;
 }
 .best-name b {
+  display: -webkit-box;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 1.35;
   font-size: clamp(16px, 1.23vw, 20px);
   font-weight: 600;
 }
@@ -1973,6 +1979,25 @@ div:has(+ .commerce-dialog)[data-state="open"] {
 }
 .product-photo small {
   color: var(--sub);
+}
+.bundle-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(126px, 100%), 1fr));
+  gap: 10px;
+}
+.bundle-facts > div {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  padding: 10px 12px;
+  background: #f6f9ff;
+  border-radius: 8px;
+  gap: 3px;
+  color: var(--sub);
+}
+.bundle-facts b {
+  color: var(--ink);
+  font-size: 1.28em;
 }
 .bundle-panel {
   background: linear-gradient(125deg, #f3f8ff, #e7f2ff);

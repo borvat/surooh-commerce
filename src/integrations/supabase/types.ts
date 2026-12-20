@@ -3294,8 +3294,11 @@ export type Database = {
           backup_enabled: boolean;
           currency: string;
           language: string;
+          last_inventory_export: string | null;
           notifications: boolean;
           organization_id: string;
+          rate_date: string | null;
+          reporting_rate: number | null;
           updated_at: string;
         };
         ComputedFields: never;
@@ -3303,16 +3306,22 @@ export type Database = {
           backup_enabled?: boolean;
           currency?: string;
           language?: string;
+          last_inventory_export?: string | null;
           notifications?: boolean;
           organization_id: string;
+          rate_date?: string | null;
+          reporting_rate?: number | null;
           updated_at?: string;
         };
         Update: {
           backup_enabled?: boolean;
           currency?: string;
           language?: string;
+          last_inventory_export?: string | null;
           notifications?: boolean;
           organization_id?: string;
+          rate_date?: string | null;
+          reporting_rate?: number | null;
           updated_at?: string;
         };
         Relationships: [
@@ -4484,6 +4493,7 @@ export type Database = {
           amount_cents: number;
           channel_id: string | null;
           created_at: string;
+          document_language: string;
           document_no: string;
           draft: boolean;
           event_key: string;
@@ -4501,6 +4511,7 @@ export type Database = {
           amount_cents: number;
           channel_id?: string | null;
           created_at?: string;
+          document_language?: string;
           document_no: string;
           draft: boolean;
           event_key: string;
@@ -4517,6 +4528,7 @@ export type Database = {
           amount_cents?: number;
           channel_id?: string | null;
           created_at?: string;
+          document_language?: string;
           document_no?: string;
           draft?: boolean;
           event_key?: string;
@@ -5644,6 +5656,42 @@ export type Database = {
           },
         ];
       };
+      display_preferences: {
+        Row: {
+          currency: string | null;
+          language: string | null;
+          notifications: boolean | null;
+          organization_id: string | null;
+          rate_date: string | null;
+          reporting_rate: number | null;
+        };
+        ComputedFields: never;
+        Insert: {
+          currency?: string | null;
+          language?: string | null;
+          notifications?: boolean | null;
+          organization_id?: string | null;
+          rate_date?: string | null;
+          reporting_rate?: number | null;
+        };
+        Update: {
+          currency?: string | null;
+          language?: string | null;
+          notifications?: boolean | null;
+          organization_id?: string | null;
+          rate_date?: string | null;
+          reporting_rate?: number | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "platform_settings_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: true;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       member_activity: {
         Row: {
           action: string | null;
@@ -6053,6 +6101,7 @@ export type Database = {
         Args: { _data: Json; _event: string; _org: string };
         Returns: string;
       };
+      inventory_snapshot: { Args: { _org: string }; Returns: Json };
       is_org_member: { Args: { _org: string }; Returns: boolean };
       may_read_thread: {
         Args: { _org: string; _thread: string };
@@ -6177,6 +6226,7 @@ export type Database = {
         };
         Returns: string;
       };
+      save_preferences: { Args: { _data: Json; _org: string }; Returns: string };
       save_store_setup: {
         Args: { _channel: string; _event: string; _profile: Json };
         Returns: undefined;

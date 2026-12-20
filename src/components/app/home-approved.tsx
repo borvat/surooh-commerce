@@ -1,3 +1,5 @@
+import { usePreferences } from "@/lib/commerce-queries";
+import { secondaryValue } from "@/lib/report-language";
 import { tone, type Tone } from "@/components/commerce/ui-tools";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
@@ -213,6 +215,7 @@ function Shortcuts({ hints }: { hints: string[] }) {
 export function HomeApproved() {
   const { allowed, canOperate } = usePermissions();
   const market = useMarket();
+  const { current: options } = usePreferences();
   const { catalog, sales, channels } = market;
   const suppliers = useSource(
     "supplier-count",
@@ -426,6 +429,14 @@ export function HomeApproved() {
                 color="teal"
                 title="مبيعات اليوم"
                 value={ready ? euro(amount) : "—"}
+                foot={
+                  ready &&
+                  secondaryValue(amount, options) && (
+                    <bdi title={"سعر يدوي " + options?.rate_date}>
+                      {secondaryValue(amount, options)}
+                    </bdi>
+                  )
+                }
               >
                 {ready && (
                   <>

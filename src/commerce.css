@@ -3636,3 +3636,23 @@ div:has(+ .commerce-dialog)[data-state="open"] {
     height: clamp(450px, calc(100dvh - 175px), 880px);
   }
 }
+.related-settings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(204px, 100%), 1fr));
+  gap: 10px;
+}
+.setting-check {
+  accent-color: var(--blue);
+  height: 18px;
+  width: 18px;
+}
+.preview-strip {
+  padding: 10px 12px;
+  color: var(--blue);
+  background: var(--faint);
+  border-radius: 8px;
+  flex-wrap: wrap;
+}
+.preview-strip bdi {
+  direction: ltr;
+}

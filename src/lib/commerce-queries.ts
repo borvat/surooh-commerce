@@ -125,3 +125,13 @@ export function useChange() {
       mutation.mutate({ execute, message }),
   };
 }
+
+export function usePreferences(orgId?: string) {
+  const { data: me } = useMe();
+  const company = orgId || me?.orgId;
+  const preferences = useSource("display-preferences", () =>
+    supabase.from("display_preferences").select("*").order("organization_id"),
+  );
+  const current = preferences.data?.find((p) => p.organization_id === company);
+  return { current, preferences };
+}

@@ -1,3 +1,5 @@
+import { usePreferences } from "@/lib/commerce-queries";
+import { secondaryValue, labels, reportDate } from "@/lib/report-language";
 import { createFileRoute } from "@tanstack/react-router";
 import {
   BadgePercent,
@@ -53,6 +55,8 @@ function Finance() {
     from = f.get("from"),
     to = f.get("to"),
     trader = f.get("trader");
+  const { current: options } = usePreferences(org);
+  const text = labels(options?.language);
   const companies = me?.companies.filter((c) => c.sections?.includes("المالية")) ?? [];
   const allowed = new Set(companies.map((c) => c.id));
   const channels = (market.channels.data ?? []).filter(
@@ -72,7 +76,10 @@ function Finance() {
   const pages = usePages(report.products, f.key, 7);
   const scope = channels.filter(
     (c) =>
-      c.provider === "bol" && (!org || c.organization_id === org) && (!channel || c.id === channel),
+      c.provider === "bol" &&
+      (c.status === "connected" || c.status === "paused" || !!c.last_order_sync_at) &&
+      (!org || c.organization_id === org) &&
+      (!channel || c.id === channel),
   );
   const unknown = scope.filter((c) => !c.last_order_sync_at);
   const partial = scope.filter(
@@ -82,6 +89,7 @@ function Finance() {
   const blocked = companies.some((c) => (!org || c.id === org) && !c.sections?.includes("الطلبات"));
   const valid = report.start < report.end && (!org || allowed.has(org));
   const ready = valid && !blocked && sources.every((s) => !!s.data) && !unknown.length;
+  const secondary = ready ? secondaryValue(report.amount, options) : null;
   const val = (amount: number | null) => (ready ? euro(amount) : "غير مثبت");
   const range = localDate(report.start) + " – " + localDate(new Date(+report.end - 1));
   const filters = [
@@ -118,27 +126,14 @@ function Finance() {
           </Btn>
           <FileExport
             name="sales-by-mother"
-            headers={[
-              "الرقم",
-              "الأمية",
-              "الوحدات",
-              "القطع",
-              "المبيعات EUR",
-              "الشراء",
-              "العمولة",
-              "الشحن",
-              "المرتجعات",
-              "استرداد تكلفة",
-              "الربح",
-              "المدة",
-            ]}
+            headers={text.headers}
             rows={
               ready
                 ? report.products.map((r) => [
                     r.code,
                     r.name,
                     r.units,
-                    r.pieces ?? "غير مثبت",
+                    r.pieces ?? text.unknown,
                     ...[
                       r.amount,
                       r.purchase,
@@ -147,8 +142,10 @@ function Finance() {
                       r.refunded,
                       r.recovered,
                       r.profit,
-                    ].map(amountCell),
-                    range,
+                    ].map((n) => (n == null ? text.unknown : amountCell(n))),
+                    reportDate(report.start, options?.language) +
+                      " – " +
+                      reportDate(new Date(+report.end - 1), options?.language),
                   ])
                 : []
             }
@@ -157,6 +154,15 @@ function Finance() {
           </FileExport>
         </div>
       </div>
+      {secondary && (
+        <Notice>
+          تقدير المبيعات <bdi>{secondary}</bdi> · سعر يدوي لليورو{" "}
+          <bdi>
+            {options?.reporting_rate} {options?.currency}
+          </bdi>{" "}
+          بتاريخ <bdi>{options?.rate_date}</bdi>
+        </Notice>
+      )}
       <div className="stats">
         <Stat
           title="إجمالي المبيعات"

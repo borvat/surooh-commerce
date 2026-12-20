@@ -29,7 +29,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { roles, routeSection, useMe, usePermissions } from "@/lib/auth";
-import { useCatalog, valueOf } from "@/lib/commerce-queries";
+import { useCatalog, usePreferences, valueOf } from "@/lib/commerce-queries";
 import { supabase } from "@/integrations/supabase/client";
 import { Btn, IconBtn, Jump, Thumb } from "./kit";
 import { toast } from "sonner";
@@ -107,6 +107,7 @@ export function Workspace({ children, tools }: { children: ReactNode; tools: Ent
   const { routeAllowed, allowed, isAdmin } = usePermissions();
   const { catalog, mothers, parts, offers } = useCatalog();
   const { unread } = useInbox();
+  const { current } = usePreferences();
   const loaded = mothers.data && parts.data && offers.data;
   const navigate = useNavigate();
   const client = useQueryClient();
@@ -331,9 +332,10 @@ export function Workspace({ children, tools }: { children: ReactNode; tools: Ent
                 onClick={() => show("bell")}
               >
                 <Bell size={20} />
-                {((loaded && allowed("المنتجات") && review + zero + reorder > 0) || !!unread) && (
-                  <i className="ping" />
-                )}
+                {current?.notifications !== false &&
+                  ((loaded && allowed("المنتجات") && review + zero + reorder > 0) || !!unread) && (
+                    <i className="ping" />
+                  )}
               </IconBtn>
               <IconBtn
                 title="المساعدة"

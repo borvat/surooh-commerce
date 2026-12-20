@@ -4752,6 +4752,40 @@ export type Database = {
           },
         ];
       };
+      supplier_attachments: {
+        Row: {
+          data_url: string;
+          invoice_id: string;
+          organization_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          data_url: string;
+          invoice_id: string;
+          organization_id: string;
+        };
+        Update: {
+          data_url?: string;
+          invoice_id?: string;
+          organization_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "supplier_attachments_invoice_id_fkey";
+            columns: ["invoice_id"];
+            isOneToOne: true;
+            referencedRelation: "supplier_invoices";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "supplier_attachments_organization_id_fkey";
+            columns: ["organization_id"];
+            isOneToOne: false;
+            referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       supplier_invoices: {
         Row: {
           created_at: string;
@@ -4762,6 +4796,9 @@ export type Database = {
           lines: NonNullable<Json>;
           organization_id: string;
           paid_cents: number;
+          purchase_id: string | null;
+          received_at: string | null;
+          recorded_by: string | null;
           source: string;
           supplier_id: string;
           total_cents: number;
@@ -4776,6 +4813,9 @@ export type Database = {
           lines?: NonNullable<Json>;
           organization_id: string;
           paid_cents?: number;
+          purchase_id?: string | null;
+          received_at?: string | null;
+          recorded_by?: string | null;
           source?: string;
           supplier_id: string;
           total_cents?: number;
@@ -4789,6 +4829,9 @@ export type Database = {
           lines?: NonNullable<Json>;
           organization_id?: string;
           paid_cents?: number;
+          purchase_id?: string | null;
+          received_at?: string | null;
+          recorded_by?: string | null;
           source?: string;
           supplier_id?: string;
           total_cents?: number;
@@ -4799,6 +4842,13 @@ export type Database = {
             columns: ["organization_id"];
             isOneToOne: false;
             referencedRelation: "organizations";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "supplier_invoices_purchase_id_fkey";
+            columns: ["purchase_id"];
+            isOneToOne: false;
+            referencedRelation: "purchase_orders";
             referencedColumns: ["id"];
           },
           {
@@ -4870,10 +4920,13 @@ export type Database = {
         Row: {
           created_at: string;
           id: string;
+          invoice_id: string | null;
           mother_id: string;
           organization_id: string;
           quantity: number;
+          recorded_by: string | null;
           shipping_type: string | null;
+          stocked_at: string | null;
           supplier_id: string;
           unit_price_cents: number;
         };
@@ -4881,24 +4934,37 @@ export type Database = {
         Insert: {
           created_at?: string;
           id?: string;
+          invoice_id?: string | null;
           mother_id: string;
           organization_id: string;
           quantity?: number;
+          recorded_by?: string | null;
           shipping_type?: string | null;
+          stocked_at?: string | null;
           supplier_id: string;
           unit_price_cents: number;
         };
         Update: {
           created_at?: string;
           id?: string;
+          invoice_id?: string | null;
           mother_id?: string;
           organization_id?: string;
           quantity?: number;
+          recorded_by?: string | null;
           shipping_type?: string | null;
+          stocked_at?: string | null;
           supplier_id?: string;
           unit_price_cents?: number;
         };
         Relationships: [
+          {
+            foreignKeyName: "supplier_product_prices_invoice_id_fkey";
+            columns: ["invoice_id"];
+            isOneToOne: false;
+            referencedRelation: "supplier_invoices";
+            referencedColumns: ["id"];
+          },
           {
             foreignKeyName: "supplier_product_prices_mother_id_fkey";
             columns: ["mother_id"];
@@ -4968,6 +5034,10 @@ export type Database = {
         Row: {
           active: boolean;
           address: string | null;
+          category: string | null;
+          city: string | null;
+          code: number;
+          contact_name: string | null;
           country: string | null;
           created_at: string;
           email: string | null;
@@ -4983,6 +5053,10 @@ export type Database = {
         Insert: {
           active?: boolean;
           address?: string | null;
+          category?: string | null;
+          city?: string | null;
+          code?: never;
+          contact_name?: string | null;
           country?: string | null;
           created_at?: string;
           email?: string | null;
@@ -4997,6 +5071,10 @@ export type Database = {
         Update: {
           active?: boolean;
           address?: string | null;
+          category?: string | null;
+          city?: string | null;
+          code?: never;
+          contact_name?: string | null;
           country?: string | null;
           created_at?: string;
           email?: string | null;
@@ -5934,6 +6012,10 @@ export type Database = {
       shipping_details: {
         Args: { _options: Json; _order: string; _org: string };
         Returns: undefined;
+      };
+      supplier_action: {
+        Args: { _data: Json; _event: string; _org: string };
+        Returns: string;
       };
       unmerge_listing: { Args: { _listing_id: string }; Returns: string };
       upsert_bol_offers: {

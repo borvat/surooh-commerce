@@ -150,3 +150,11 @@ describe("bol product photos (get_product_assets)", () => {
     expect(pickBolPrimaryImageUrl(null)).toBeNull();
   });
 });
+
+describe("open orders cover FBR + FBB", () => {
+  test("list_orders request carries fulfilment-method=ALL", () => {
+    expect(
+      buildBolMcpRequest("list_orders", { page: 1, status: "OPEN", fulfilmentMethod: "ALL" }).path,
+    ).toBe("/retailer/orders?page=1&status=OPEN&fulfilment-method=ALL");
+  });
+});

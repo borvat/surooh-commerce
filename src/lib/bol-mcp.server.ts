@@ -98,8 +98,13 @@ export async function pullBolMcpReadonly(
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const listed: { o: any; status: string }[] = [];
         for (const status of ["OPEN", "SHIPPED"]) {
-          for (let page = 1; page <= 10; page++) {
-            const j = await call("list_orders", { page, status });
+          // No page cap cutting open orders off: page until bol
+          // returns a short page (safety bound only).
+          for (let page = 1; page <= 200; page++) {
+            // fulfilment-method defaults to FBR on bol: without ALL,
+            // FBB open orders never arrive (Sam: seller dashboard 122
+            // open vs platform 121, 2026-12-20).
+            const j = await call("list_orders", { page, status, fulfilmentMethod: "ALL" });
             const orders = rows(j, "orders");
             for (const o of orders) if (o.orderId) listed.push({ o, status });
             if (orders.length < 50) break;

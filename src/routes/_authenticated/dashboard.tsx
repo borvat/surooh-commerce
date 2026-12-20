@@ -210,8 +210,10 @@ function HomePage() {
     orders: num(todayCount),
     ordersDelta: pct(todayCount, hasBol ? bol.yesterdayCount : yesterday.length),
     inProgress: hasBol
-      ? `${num(bol.open)} قيد التنفيذ الآن · ${num(bol.total)} طلب bol`
+      ? `${num(bol.open)} مفتوح بدو معالجة · ${num(bol.total)} طلب bol`
       : `${num(today.filter((o) => !["delivered", "cancelled", "returned"].includes(o.stage)).length)} قيد التنفيذ الآن`,
+    openOrders: num(hasBol ? bol.open : 0),
+    openFoot: hasBol ? `${num(bol.total)} طلب bol بالمجموع` : "لا طلبات bol مسحوبة بعد",
     sales: eur(sales),
     salesDelta: pct(sales, salesY),
     salesFoot: todayCount
@@ -221,7 +223,7 @@ function HomePage() {
     hasAlerts: alertTotal > 0,
     shortcutSubs: [
       `${num(mothers.length)} أمية · ${num(children.length)} ولد`,
-      `${num(bol.open)} مفتوح · ${num(kindCount("return"))} مرتجع`,
+      `${num(bol.open)} مفتوح بدو معالجة · ${num(kindCount("return"))} مرتجع`,
       `${num(connected)} مربوطة من ${num(channels.length)}`,
       `${num(traders.length)} تاجر`,
       `${num(invoices.length)} فاتورة · مبيعات ${eur(sales)}`,

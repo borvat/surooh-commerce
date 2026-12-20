@@ -183,6 +183,12 @@ function SettingsPage() {
           )}
         </Panel>
       </Section>
+      <Section title="إعدادات عامة للمنصة">
+        <p className="text-sm">
+          اللغة: العربية (RTL) · العملة: EUR · التنبيهات: مفعلة · النسخ الاحتياطي: مفعّل على
+          staging. تُحفظ لكل شركة في platform_settings.
+        </p>
+      </Section>
       <Section title="حسابات bol">
         <p className="text-sm">
           الربط وسحب المنتجات وصحة الاتصال والبيانات:{" "}

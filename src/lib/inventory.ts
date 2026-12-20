@@ -636,3 +636,49 @@ export async function setProductRelationship(
     ),
   );
 }
+
+// ---------- Store registration + auto-sync ----------
+export async function setStoreProfile(channelId: string, profile: Record<string, unknown>) {
+  const { error } = await supabase.rpc(
+    "set_store_profile" as never,
+    { _channel_id: channelId, _profile: profile } as never,
+  );
+  if (error) throw error;
+}
+export async function setOrgProfile(orgId: string, profile: Record<string, unknown>) {
+  const { error } = await supabase.rpc(
+    "set_org_profile" as never,
+    { _org_id: orgId, _profile: profile } as never,
+  );
+  if (error) throw error;
+}
+export async function setChannelAutoSync(
+  channelId: string,
+  enabled: boolean,
+  intervalMinutes: number,
+) {
+  const { error } = await supabase.rpc(
+    "set_channel_auto_sync" as never,
+    { _channel_id: channelId, _enabled: enabled, _interval_minutes: intervalMinutes } as never,
+  );
+  if (error) throw error;
+}
+export async function listSyncRuns(channelId: string) {
+  return (check(
+    await supabase
+      .from("channel_sync_runs" as never)
+      .select("*")
+      .eq("channel_id", channelId)
+      .order("started_at", { ascending: false })
+      .limit(5),
+  ) ?? []) as unknown as {
+    id: string;
+    trigger: string;
+    status: string;
+    offers_imported: number | null;
+    orders_imported: number | null;
+    message: string | null;
+    started_at: string;
+    finished_at: string | null;
+  }[];
+}

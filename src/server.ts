@@ -46,6 +46,30 @@ function isH3SwallowedErrorBody(body: string): boolean {
 
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
+    // External scheduler hook for automatic bol sync (Render Cron / any
+    // scheduler): POST /api/cron/bol-sync with header x-cron-secret matching
+    // env SYNC_CRON_SECRET. Syncs every due connected channel, no user needed.
+    const url = new URL(request.url);
+    if (url.pathname === "/api/cron/bol-sync") {
+      const secret = process.env["SYNC_CRON_SECRET"];
+      if (!secret || request.headers.get("x-cron-secret") !== secret)
+        return new Response(JSON.stringify({ ok: false, error: "unauthorized" }), {
+          status: 401,
+          headers: { "content-type": "application/json" },
+        });
+      try {
+        const { runDueAutoSyncs } = await import("./lib/auto-sync.server");
+        const results = await runDueAutoSyncs("cron");
+        return new Response(JSON.stringify({ ok: true, ran: results.length, results }), {
+          headers: { "content-type": "application/json" },
+        });
+      } catch (e) {
+        return new Response(
+          JSON.stringify({ ok: false, error: e instanceof Error ? e.message : String(e) }),
+          { status: 500, headers: { "content-type": "application/json" } },
+        );
+      }
+    }
     try {
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);

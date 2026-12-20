@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 
 const NAV = [
+  { to: "/store", label: "تسجيل المتجر", Icon: Store },
   { to: "/dashboard", label: "الرئيسية", Icon: Home },
   { to: "/products", label: "منتجات bol", Icon: Package },
   { to: "/review", label: "مراجعة المنتجات", Icon: ScanSearch },
@@ -34,6 +35,44 @@ const NAV = [
 ] as const;
 import { supabase } from "@/integrations/supabase/client";
 import { useMe } from "@/lib/auth";
+import { useEffect, useRef } from "react";
+import { useServerFn } from "@tanstack/react-start";
+import { runAutoSync } from "@/lib/bol.functions";
+
+/**
+ * Automatic bol sync scheduler: while the platform is open, due connected
+ * channels sync themselves (offers/stock/orders) — no button press needed.
+ * For sync with nobody logged in, POST /api/cron/bol-sync (SYNC_CRON_SECRET).
+ */
+function AutoSyncScheduler() {
+  const run = useServerFn(runAutoSync);
+  const qc = useQueryClient();
+  const busy = useRef(false);
+  useEffect(() => {
+    let cancelled = false;
+    async function tick() {
+      if (busy.current || cancelled) return;
+      busy.current = true;
+      try {
+        const r = await run();
+        if (r.ran > 0) qc.invalidateQueries();
+      } catch {
+        // next tick retries; per-channel errors/backoff live in the DB
+      } finally {
+        busy.current = false;
+      }
+    }
+    const first = setTimeout(tick, 3000);
+    const timer = setInterval(tick, 60_000);
+    return () => {
+      cancelled = true;
+      clearTimeout(first);
+      clearInterval(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return null;
+}
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
@@ -68,6 +107,7 @@ function Shell() {
   }
   return (
     <div className="flex min-h-screen flex-col md:flex-row">
+      {me?.role ? <AutoSyncScheduler /> : null}
       <aside className="hidden w-56 shrink-0 flex-col bg-sidebar text-sidebar-foreground md:flex">
         <div className="border-b border-sidebar-border px-4 py-5">
           <div className="text-base font-semibold text-sidebar-accent-foreground">QNAN</div>

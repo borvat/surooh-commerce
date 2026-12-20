@@ -310,3 +310,44 @@ export async function fetchCatalogAttributes(
   }
   return null;
 }
+
+export type BolOrderLine = {
+  orderId: string;
+  ean: string | null;
+  quantity: number;
+  fulfilmentMethod: string | null;
+  orderDateTime: string | null;
+};
+
+/** Open orders (FBR + FBB), flattened to lines for the order-import ledger. */
+export async function fetchOpenOrderLines(token: string, maxPages = 5): Promise<BolOrderLine[]> {
+  const lines: BolOrderLine[] = [];
+  for (let page = 1; page <= maxPages; page++) {
+    const j = JSON.parse(await call(token, `/retailer/orders?status=OPEN&page=${page}`)) as {
+      orders?: {
+        orderId?: string;
+        orderPlacedDateTime?: string;
+        orderItems?: {
+          quantity?: number;
+          fulfilmentMethod?: string;
+          product?: { ean?: string };
+        }[];
+      }[];
+    };
+    const orders = j.orders ?? [];
+    for (const o of orders) {
+      for (const item of o.orderItems ?? []) {
+        if (!o.orderId) continue;
+        lines.push({
+          orderId: o.orderId,
+          ean: item.product?.ean ?? null,
+          quantity: Math.max(1, Math.trunc(item.quantity ?? 1)),
+          fulfilmentMethod: item.fulfilmentMethod ?? null,
+          orderDateTime: o.orderPlacedDateTime ?? null,
+        });
+      }
+    }
+    if (orders.length < 50) break;
+  }
+  return lines;
+}

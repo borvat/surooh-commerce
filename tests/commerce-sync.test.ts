@@ -59,6 +59,7 @@ describe("read-only synchronisation", () => {
             orders: [
               {
                 orderId: "x",
+                orderPlacedDateTime: "2026-03-05T07:00:00Z",
                 orderItems: [
                   { orderItemId: "1", quantity: 2, quantityCancelled: 1, product: { ean: "111" } },
                 ],

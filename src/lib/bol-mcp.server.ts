@@ -99,6 +99,7 @@ export type BolMcpRecord = {
 };
 
 export type BolMcpPull = {
+  ordersComplete: boolean;
   retailer: Record<string, unknown> | null;
   invoiceRequests: { shipment: string; ref: string; state: string }[];
   records: BolMcpRecord[];
@@ -107,6 +108,28 @@ export type BolMcpPull = {
   successful: string[];
   rateLimited: boolean;
 };
+
+// Never turn a truncated or malformed response into an apparent sale or cancellation.
+function validOrder(order: ListedOrder) {
+  return (
+    !!order?.orderId &&
+    Array.isArray(order.orderItems) &&
+    order.orderItems.length > 0 &&
+    order.orderItems.every((item) => {
+      const { quantity, quantityShipped = 0, quantityCancelled = 0 } = item ?? {};
+      return (
+        typeof quantity === "number" &&
+        Number.isSafeInteger(quantity) &&
+        quantity > 0 &&
+        Number.isSafeInteger(quantityShipped) &&
+        quantityShipped >= 0 &&
+        Number.isSafeInteger(quantityCancelled) &&
+        quantityCancelled >= 0 &&
+        quantityShipped + quantityCancelled <= quantity
+      );
+    })
+  );
+}
 
 import {
   collectSourcePages,
@@ -140,6 +163,7 @@ export async function pullBolMcpReadonly(
     knownShipments?: Map<string, SourceRow>;
     knownHeaders?: Map<string, SourceRow>;
     knownOpenIds?: Set<string>;
+    knownDates?: Map<string, string>;
     /** Stored detail orderItems per order id. Without these, a sync
      * that skips detail (amount already known) upserted the LIST
      * payload over the stored DETAIL raw, erasing unitPrice/title —
@@ -165,6 +189,11 @@ export async function pullBolMcpReadonly(
   const inventory: Record<string, unknown>[] = [];
   const errors: string[] = [];
   let retailer: Record<string, unknown> | null = null;
+  // Avoid exposing upstream payloads (including customer data) in run logs.
+  const orderError = (source: string, error: unknown) => {
+    const status = error instanceof Error ? error.message.match(/\[\d{3}\]/)?.[0] : null;
+    errors.push("orders " + source + ": " + (status ?? "incomplete response"));
+  };
   let rateLimited = false;
   const successful: string[] = [];
   const call = <T>(tool: string, args?: Record<string, unknown>) =>
@@ -203,6 +232,7 @@ export async function pullBolMcpReadonly(
     [
       "orders",
       async () => {
+        const startErrors = errors.length;
         const listed: { order: ListedOrder; status: OrderListStatus }[] = [];
         const open = new Set<string>();
         let openComplete = false;
@@ -212,6 +242,7 @@ export async function pullBolMcpReadonly(
           try {
             const visited = new Set<string>();
             for (let page = 1; ; page++) {
+              if (page > 200) throw new Error("Page limit reached");
               const result = await call<{ orders?: ListedOrder[] }>("list_orders", {
                 page,
                 status,
@@ -219,22 +250,23 @@ export async function pullBolMcpReadonly(
               });
               if (!Array.isArray(result?.orders)) throw new Error("Missing orders array");
               const orders = result.orders;
-              const signature = JSON.stringify(orders.map((o) => o.orderId));
+              const signature = JSON.stringify(orders.map((o) => o?.orderId));
               if (visited.has(signature)) throw new Error("Repeated page");
               visited.add(signature);
-              for (const order of orders)
-                if (!order.orderId) throw new Error("Missing order ID");
-                else {
-                  listed.push({ order, status });
-                  if (status === "OPEN") open.add(String(order.orderId));
+              for (const order of orders) {
+                if (!validOrder(order)) {
+                  orderError(status, new Error("Incomplete order"));
+                  continue;
                 }
+                listed.push({ order, status });
+                if (status === "OPEN") open.add(String(order.orderId));
+              }
               if (orders.length < 50) break;
             }
-            if (status === "OPEN") openComplete = true;
+            if (status === "OPEN") openComplete = errors.length === startErrors;
           } catch (error) {
-            errors.push(
-              `orders ${status}: ${error instanceof Error ? error.message : String(error)}`,
-            );
+            orderError(status, error);
+            if (rateLimited || errors.at(-1)?.includes("[429]")) break;
           }
         }
         const unique = groupOrderPages(listed);
@@ -265,6 +297,7 @@ export async function pullBolMcpReadonly(
           );
         const detailed = new Map<string, ListedOrder>();
         for (let i = 0; i < detailIds.length; i += 2) {
+          if (rateLimited) break;
           if (opts.until != null && Date.now() >= opts.until) {
             errors.push("orders: انتهت مهلة التفاصيل");
             break;
@@ -273,12 +306,12 @@ export async function pullBolMcpReadonly(
             detailIds.slice(i, i + 2).map(async (id) => {
               try {
                 const order = await call<ListedOrder>("get_order", { orderId: id });
-                if (!order?.orderItems?.length || String(order.orderId) !== id)
+                if (!validOrder(order) || String(order.orderId) !== id)
                   throw new Error("Invalid order detail");
                 detailed.set(id, order);
                 if (!seen.has(id)) unique.push(order);
               } catch (e) {
-                errors.push(`get_order: ${e instanceof Error ? e.message : String(e)}`);
+                orderError("get_order", e);
               }
             }),
           );
@@ -296,6 +329,11 @@ export async function pullBolMcpReadonly(
           }
           if (!openComplete && opts.knownOpenIds?.has(id) && !detail && !open.has(id)) continue;
           const raw = orderObservation(opts.knownHeaders?.get(id), o, detail, items);
+          raw.orderPlacedDateTime ??= opts.knownDates?.get(id) ?? null;
+          if (!raw.orderPlacedDateTime || !Number.isFinite(Date.parse(raw.orderPlacedDateTime))) {
+            errors.push("orders: missing order date");
+            continue;
+          }
           const amount = bolOrderAmountCents(items);
           if (amount == null && !errors.some((e) => e.startsWith("orders: ")))
             errors.push("orders: مبالغ بعض البنود غير مثبتة");
@@ -437,5 +475,14 @@ export async function pullBolMcpReadonly(
       errors.push(`${name}: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
-  return { retailer, records, inventory, invoiceRequests, errors, successful, rateLimited };
+  return {
+    retailer,
+    records,
+    inventory,
+    invoiceRequests,
+    errors,
+    successful,
+    rateLimited,
+    ordersComplete: successful.includes("orders"),
+  };
 }

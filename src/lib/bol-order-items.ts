@@ -36,7 +36,12 @@ export function bolLineAmountCents(i: BolOrderItem): number {
   const cancelled = Math.trunc(i.quantityCancelled ?? 0);
   if (cancelled > 0 && typeof i.unitPrice === "number" && Number.isFinite(i.unitPrice))
     return Math.round(i.unitPrice * 100) * qty;
-  if (cancelled > 0 && typeof i.totalPrice === "number" && (i.quantity ?? 0) > 0)
+  if (
+    cancelled > 0 &&
+    typeof i.totalPrice === "number" &&
+    Number.isFinite(i.totalPrice) &&
+    (i.quantity ?? 0) > 0
+  )
     return Math.round((i.totalPrice * 100 * qty) / i.quantity!);
   if (typeof i.totalPrice === "number" && Number.isFinite(i.totalPrice))
     return Math.round(i.totalPrice * 100);
@@ -45,7 +50,7 @@ export function bolLineAmountCents(i: BolOrderItem): number {
   return 0;
 }
 
-/** Whole-order amount in cents, or null when no item carries a price. */
+/** A total needs a price for every non-cancelled line. */
 export function bolOrderAmountCents(items: BolOrderItem[] | undefined): number | null {
   if (!items?.length) return null;
   if (
@@ -104,6 +109,8 @@ export function mergeOrderItems(old: BolOrderItem[], fresh: BolOrderItem[], keep
       offer: { ...base.offer, ...item.offer },
       fulfilment: { ...base.fulfilment, ...item.fulfilment },
     };
+    if (item.fulfilmentMethod && !item.fulfilment?.method)
+      joined.fulfilment.method = item.fulfilmentMethod;
     // Thin lists may explicitly omit nullable detail fields on refresh.
     // Keep details only for the same identified line.
     for (const field of ["unitPrice", "totalPrice", "commission"] as const) {
@@ -150,6 +157,19 @@ export function groupOrderPages(lists: { order: ListedOrder; status: OrderListSt
 export function orderState(items: BolOrderItem[]) {
   if (!items.length || items.some(unshipped)) return "OPEN";
   return items.some(effectiveQty) ? "SHIPPED" : "CANCELLED";
+}
+
+// The existing review ledger is keyed by order + EAN. Aggregate after
+// excluding fulfilled lines, never combine those lines in the order itself.
+export function openRetailerLines(items: BolOrderItem[]) {
+  const sums = new Map<string, number>();
+  for (const i of items) {
+    const ean = i.product?.ean ?? i.ean;
+    const qty = unshipped(i);
+    if (!ean || !qty || isFbb(i)) continue;
+    sums.set(ean, (sums.get(ean) ?? 0) + qty);
+  }
+  return [...sums].map(([ean, quantity]) => ({ ean, quantity }));
 }
 
 // v10 OrderOrderItem.commission covers all units of one order item.

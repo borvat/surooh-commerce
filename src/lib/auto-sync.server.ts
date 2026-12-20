@@ -2,7 +2,7 @@
 // approved connection -> open orders -> rotating sources -> status/log.
 // Used by the in-app scheduler, the manual fallback button, and the
 // /api/cron/bol-sync endpoint (external scheduler, SYNC_CRON_SECRET).
-import { unshipped, isFbb, type BolOrderItem } from "./bol-order-items";
+import { openRetailerLines, type BolOrderItem } from "./bol-order-items";
 import { isSyncDue } from "./auto-sync";
 import type { Json } from "@/integrations/supabase/types";
 import { normalizedFees, type SourceRow, type FeeQuote } from "./bol-records";
@@ -60,20 +60,22 @@ export async function syncChannelNow(
       external_id: string;
       status: string | null;
       amount_cents: number | null;
+      occurred_at: string | null;
       raw?: { orderItems?: BolOrderItem[] } | null;
     };
     const knownRows: KnownOrder[] = [];
     for (let start = 0; ; start += 500) {
       const { data, error } = await supabaseAdmin
         .from("bol_readonly_records")
-        .select("external_id,status,amount_cents,raw")
+        .select("external_id,status,amount_cents,occurred_at,raw")
+        .eq("organization_id", ch.organization_id)
         .eq("channel_id", channelId)
         .eq("kind", "order")
         .order("external_id")
         .range(start, start + 499);
-      if (error) throw new Error(error.message);
-      knownRows.push(...((data ?? []) as KnownOrder[]));
-      if ((data ?? []).length < 500) break;
+      if (error || !data) throw new Error("تعذّرت قراءة بنود الطلبات المحفوظة");
+      knownRows.push(...(data as KnownOrder[]));
+      if (data.length < 500) break;
     }
     const knownOrderAmounts = new Map<string, number>(
       knownRows.flatMap((r) =>
@@ -112,9 +114,13 @@ export async function syncChannelNow(
       invoiceRequests: true,
       knownShipments,
       knownOrderItems,
+      knownDates: new Map(
+        knownRows.flatMap((r) => (r.occurred_at ? [[r.external_id, r.occurred_at] as const] : [])),
+      ),
       knownHeaders: new Map(knownRows.map((r) => [r.external_id, r.raw ?? {}])),
       knownOpenIds: new Set(knownRows.filter((r) => r.status === "OPEN").map((r) => r.external_id)),
     });
+    const savedOrders = new Set<string>();
     const readonlyErrors = [...pull.errors];
     const observe = async (source: string, rows: Json) => {
       const { error } = await supabaseAdmin.rpc("apply_retail_observations", {
@@ -163,8 +169,15 @@ export async function syncChannelNow(
     // statement timeout live and the whole batch (orders included)
     // was lost. 50-row chunks keep each statement fast; a failed chunk
     // is reported and the rest still land.
-    for (let ci = 0; ci < pull.records.length; ci += 50) {
-      const chunk = pull.records.slice(ci, ci + 50);
+    // Keep an unrelated shipment/invoice conflict out of the last order batch.
+    const batches: (typeof pull.records)[] = [];
+    for (const rows of [
+      pull.records.filter((r) => r.kind === "order"),
+      pull.records.filter((r) => r.kind !== "order"),
+    ]) {
+      for (let i = 0; i < rows.length; i += 50) batches.push(rows.slice(i, i + 50));
+    }
+    for (const chunk of batches) {
       const { data: upserted, error } = await supabaseAdmin
         .from("bol_readonly_records")
         .upsert(
@@ -182,9 +195,12 @@ export async function syncChannelNow(
           { onConflict: "channel_id,kind,external_id" },
         )
         .select("id");
-      if (error)
+      if (error || upserted?.length !== chunk.length) {
         for (const kind of new Set(chunk.map((r) => r.kind)))
-          readonlyErrors.push(kind + "s: " + error.message);
+          readonlyErrors.push(kind + "s: تعذّر حفظ الدفعة");
+      } else {
+        for (const record of chunk) if (record.kind === "order") savedOrders.add(record.externalId);
+      }
       readonlyImported += upserted?.length ?? 0;
     }
 
@@ -192,25 +208,17 @@ export async function syncChannelNow(
     let ordersImported = 0;
     const seller = ch.store_name ?? ch.retailer_name ?? ch.code;
     const orderLines = pull.records
-      .filter((r) => r.kind === "order" && r.status === "OPEN")
-      .flatMap((r) => {
-        const items = (r.raw as { orderItems?: Record<string, unknown>[] }).orderItems ?? [];
-        return items
-          .filter((i) => !isFbb(i) && unshipped(i) > 0)
-          .map((i) => ({
-            organization_id: ch.organization_id,
-            seller_account: seller,
-            bol_order_id: r.externalId,
-            ean:
-              (i["product"] as { ean?: string } | undefined)?.ean ??
-              (i["ean"] as string | undefined) ??
-              null,
-            quantity: unshipped(i),
-            status: "review" as const,
-            reason: `bol-mcp ${r.occurredAt ?? ""}`.trim(),
-          }));
-      })
-      .filter((l): l is typeof l & { ean: string } => !!l.ean);
+      .filter((r) => r.kind === "order" && r.status === "OPEN" && savedOrders.has(r.externalId))
+      .flatMap((r) =>
+        openRetailerLines((r.raw["orderItems"] as BolOrderItem[]) ?? []).map((line) => ({
+          organization_id: ch.organization_id,
+          seller_account: seller,
+          bol_order_id: r.externalId,
+          ...line,
+          status: "review" as const,
+          reason: `bol-mcp ${r.occurredAt ?? ""}`.trim(),
+        })),
+      );
     for (let ci = 0; ci < orderLines.length; ci += 100) {
       const { data: inserted, error } = await supabaseAdmin
         .from("bol_order_imports")

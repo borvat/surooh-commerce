@@ -3,6 +3,14 @@
  * Pure functions: no demo data, empty input = zeros. Sales fall back to
  * the raw orderItems amount when amount_cents was not yet backfilled,
  * so existing records never show a fake 0 € while items carry prices.
+ *
+ * "Today" is the bol (Netherlands) day, Europe/Amsterdam — not the
+ * viewer's timezone. Sam views from Syria (UTC+3) while bol sells in
+ * NL (UTC+1): viewer-local midnight moved late-evening NL orders into
+ * the wrong day and best-sellers "scrambled" around midnight.
+ * Cancelled orders never count as sales/best-sellers, duplicate
+ * records of one order count once, and ranking ties break
+ * deterministically so the list never shuffles between refetches.
  */
 import {
   bolItemKey,
@@ -13,10 +21,12 @@ import {
 } from "./bol-order-items";
 
 export type BolOrderRecord = {
+  external_id?: string | null;
   status: string | null;
   amount_cents: number | null;
   occurred_at: string | null;
   raw?: {
+    orderId?: string;
     orderItems?: BolOrderItem[];
     orderPlacedDateTime?: string;
     dateTimeOrderPlaced?: string;
@@ -39,18 +49,59 @@ export type BolHomeStats = {
   todayItems: { ean: string; title: string | null; quantity: number; amountCents: number }[];
 };
 
-const dayStart = (d: Date) => {
-  const x = new Date(d);
-  x.setHours(0, 0, 0, 0);
-  return x;
-};
+/** Start instant of the Europe/Amsterdam calendar day containing `d`,
+ * shifted by `addDays` Amsterdam days. */
+export function amsterdamDayStart(d: Date, addDays = 0): Date {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Amsterdam",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(d);
+  const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? 0);
+  // Amsterdam midnight as if UTC, then correct by the zone offset at
+  // that instant (one iteration is exact outside the DST switch hour).
+  let guess = Date.UTC(get("year"), get("month") - 1, get("day") + addDays);
+  for (let i = 0; i < 2; i++) {
+    const local = new Date(
+      new Date(guess).toLocaleString("en-US", { timeZone: "Europe/Amsterdam" }),
+    ).getTime();
+    guess += Date.UTC(get("year"), get("month") - 1, get("day") + addDays) - local;
+  }
+  return new Date(guess);
+}
 
 const recordAmount = (r: BolOrderRecord): number =>
   r.amount_cents ?? bolOrderAmountCents(r.raw?.orderItems) ?? 0;
 
+const isCancelled = (r: BolOrderRecord) => (r.status ?? "").toUpperCase() === "CANCELLED";
+
+/** One record per order id. The same order can arrive twice (OPEN list
+ * + SHIPPED list during transition, or a stale row beside a fresh
+ * one); counting both doubled its quantity/value in best-sellers.
+ * Prefer the priced/detail copy, then the non-OPEN status. */
+export function dedupeBolOrders(records: BolOrderRecord[]): BolOrderRecord[] {
+  const byId = new Map<string, BolOrderRecord>();
+  const anonymous: BolOrderRecord[] = [];
+  const score = (r: BolOrderRecord) =>
+    (bolOrderAmountCents(r.raw?.orderItems) != null ? 2 : 0) +
+    ((r.status ?? "").toUpperCase() !== "OPEN" ? 1 : 0);
+  for (const r of records) {
+    const id = r.external_id ?? r.raw?.orderId;
+    if (!id) {
+      anonymous.push(r);
+      continue;
+    }
+    const cur = byId.get(id);
+    if (!cur || score(r) > score(cur)) byId.set(id, r);
+  }
+  return [...byId.values(), ...anonymous];
+}
+
 function bestOf(rows: BolOrderRecord[]): BolBest[] {
   const byKey = new Map<string, BolBest>();
-  for (const r of rows)
+  for (const r of rows) {
+    if (isCancelled(r)) continue;
     for (const i of r.raw?.orderItems ?? []) {
       const key = bolItemKey(i);
       const qty = effectiveQty(i);
@@ -66,15 +117,19 @@ function bestOf(rows: BolOrderRecord[]): BolBest[] {
       cur.amountCents += bolLineAmountCents(i);
       byKey.set(key, cur);
     }
+  }
+  // Deterministic tie-break: equal quantity+value rows used to keep
+  // DB page order, so ranks shuffled on every 60s refetch.
   return [...byKey.values()].sort(
-    (a, b) => b.quantity - a.quantity || b.amountCents - a.amountCents,
+    (a, b) =>
+      b.quantity - a.quantity || b.amountCents - a.amountCents || a.ean.localeCompare(b.ean),
   );
 }
 
-export function bolHomeStats(records: BolOrderRecord[], now = new Date()): BolHomeStats {
-  const start = dayStart(now);
-  const yStart = new Date(start);
-  yStart.setDate(yStart.getDate() - 1);
+export function bolHomeStats(recordsIn: BolOrderRecord[], now = new Date()): BolHomeStats {
+  const records = dedupeBolOrders(recordsIn);
+  const start = amsterdamDayStart(now);
+  const yStart = amsterdamDayStart(now, -1);
   const at = (r: BolOrderRecord) => {
     const v = r.occurred_at ?? r.raw?.orderPlacedDateTime ?? r.raw?.dateTimeOrderPlaced;
     return v ? new Date(v) : null;
@@ -83,8 +138,9 @@ export function bolHomeStats(records: BolOrderRecord[], now = new Date()): BolHo
     const t = at(r);
     return !!t && !Number.isNaN(t.getTime()) && t >= from && (!to || t < to);
   };
-  const today = records.filter((r) => inDay(r, start));
-  const yesterday = records.filter((r) => inDay(r, yStart, start));
+  const live = records.filter((r) => !isCancelled(r));
+  const today = live.filter((r) => inDay(r, start));
+  const yesterday = live.filter((r) => inDay(r, yStart, start));
   const sum = (rows: BolOrderRecord[]) => rows.reduce((s, r) => s + recordAmount(r), 0);
 
   const late = records.filter((r) => {
@@ -105,7 +161,7 @@ export function bolHomeStats(records: BolOrderRecord[], now = new Date()): BolHo
 
   const bestTodayAll = bestOf(today);
   return {
-    total: records.length,
+    total: live.length,
     open: records.filter((r) => (r.status ?? "").toUpperCase() === "OPEN").length,
     todayCount: today.length,
     yesterdayCount: yesterday.length,
@@ -128,7 +184,7 @@ export function bolBestSince(records: BolOrderRecord[], from: Date): BolBest[] {
     return v ? new Date(v) : null;
   };
   return bestOf(
-    records.filter((r) => {
+    dedupeBolOrders(records).filter((r) => {
       const t = at(r);
       return !!t && !Number.isNaN(t.getTime()) && t >= from;
     }),

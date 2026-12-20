@@ -122,7 +122,14 @@ export async function pullBolMcpReadonly(
   token: string,
   fetchFn: BolMcpFetch = fetch,
   knownOrderAmounts: Map<string, number> = new Map(),
-  opts: { full?: boolean } = {},
+  opts: {
+    full?: boolean;
+    /** Stored detail orderItems per order id. Without these, a sync
+     * that skips detail (amount already known) upserted the LIST
+     * payload over the stored DETAIL raw, erasing unitPrice/title —
+     * best-sellers lost their values and ranks scrambled every run. */
+    knownOrderItems?: Map<string, unknown[]>;
+  } = {},
 ): Promise<BolMcpPull> {
   // Auto runs every minute: heavy/rare sources rotate instead of all
   // firing every run (that burst is what earned 429 + a 6-minute run).
@@ -156,10 +163,13 @@ export async function pullBolMcpReadonly(
       async () => {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const listed: { o: any; status: string }[] = [];
-        for (const status of ["OPEN", "SHIPPED"]) {
+        // CANCELLED too (recent pages): an order cancelled after we
+        // stored it OPEN otherwise stayed open/sold forever at home.
+        for (const status of ["OPEN", "SHIPPED", "CANCELLED"]) {
           // No page cap cutting open orders off: page until bol
           // returns a short page (safety bound only).
-          for (let page = 1; page <= 200; page++) {
+          const maxPage = status === "CANCELLED" ? (full ? 20 : 3) : 200;
+          for (let page = 1; page <= maxPage; page++) {
             // fulfilment-method defaults to FBR on bol: without ALL,
             // FBB open orders never arrive (Sam: seller dashboard 122
             // open vs platform 121, 2026-12-20).
@@ -169,7 +179,19 @@ export async function pullBolMcpReadonly(
             if (orders.length < 50) break;
           }
         }
-        listed.sort((a, b) =>
+        // One entry per order: during OPEN->SHIPPED/CANCELLED
+        // transition bol can list it under both; two records with
+        // the same conflict key in one upsert chunk error out
+        // ("cannot affect row a second time") and lose the chunk.
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const byOrder = new Map<string, { o: any; status: string }>();
+        for (const e of listed) {
+          const id = String(e.o.orderId);
+          const cur = byOrder.get(id);
+          if (!cur || cur.status === "OPEN") byOrder.set(id, e);
+        }
+        const unique = [...byOrder.values()];
+        unique.sort((a, b) =>
           String(b.o.orderPlacedDateTime ?? "").localeCompare(
             String(a.o.orderPlacedDateTime ?? ""),
           ),
@@ -180,7 +202,7 @@ export async function pullBolMcpReadonly(
         // Detail only for orders we have no stored amount for yet —
         // refetching 300 details every minute made each run outlast
         // its interval and look hung (Sam 2026-12-20).
-        const need = listed
+        const need = unique
           .filter(
             ({ o }) =>
               bolOrderAmountCents(o.orderItems) == null &&
@@ -203,9 +225,17 @@ export async function pullBolMcpReadonly(
             }),
           );
         }
-        for (const { o, status } of listed) {
+        for (const { o, status } of unique) {
           const detail = detailed.get(String(o.orderId));
-          const raw = detail?.orderItems?.length ? { ...o, ...detail } : o;
+          // Preserve stored detail items when this run skipped the
+          // detail fetch: upserting the bare list payload erased
+          // unitPrice/title from raw and best-sellers lost values.
+          const knownItems = opts.knownOrderItems?.get(String(o.orderId));
+          const raw = detail?.orderItems?.length
+            ? { ...o, ...detail }
+            : knownItems?.length && bolOrderAmountCents(o.orderItems) == null
+              ? { ...o, orderItems: knownItems }
+              : o;
           records.push({
             kind: "order",
             externalId: String(o.orderId),

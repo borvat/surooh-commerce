@@ -27,7 +27,7 @@ async function loadHome() {
       .order("created_at", { ascending: false })
       .limit(1000),
     db.from("order_workflow_lines").select("*").eq("organization_id", orgId).limit(5000),
-    db.from("mother_products").select("*").eq("organization_id", orgId).limit(1000),
+    db.from("mother_products").select("*").eq("organization_id", orgId).limit(5000),
   ]);
   for (const r of [o, l, m]) if (r.error) throw new Error(r.error.message);
   return {

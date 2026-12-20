@@ -128,25 +128,55 @@ const SHORTCUTS = [
   },
 ] as const;
 
-export function HomeApproved({ data }: { data: HomeData }) {
+const pad = <T,>(rows: T[], n: number, empty: T): T[] =>
+  rows.length >= n ? rows : [...rows, ...Array.from({ length: n - rows.length }, () => empty)];
+
+export function HomeApproved({ data: raw }: { data: HomeData }) {
+  const data: HomeData = {
+    ...raw,
+    review: pad(raw.review, 3, {
+      title: "—",
+      sub: "لا عناصر تحتاج مراجعة",
+      badge: "✓",
+      tone: "#16a34a",
+    }),
+    zero: pad(raw.zero, 2, { title: "—", sub: "لا صفر مخزون", img: "" }),
+    reorder: pad(raw.reorder, 2, { title: "—", sub: "لا إعادة طلب قريب", img: "" }),
+  };
   const wrap = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
   useEffect(() => {
-    const fit = () => setScale(Math.min(1, window.innerWidth / 1408));
+    const el = wrap.current;
+    if (!el) return;
+    // Fit the exact 1408x1760 approved board into the actual container
+    // width (never window width): the whole image, nothing cropped.
+    const fit = () => setScale(Math.min(1, el.clientWidth / 1408));
     fit();
-    window.addEventListener("resize", fit);
-    return () => window.removeEventListener("resize", fit);
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
   }, []);
   return (
-    <div ref={wrap} style={{ height: 1760 * scale, background: "#eef3fb", overflow: "hidden" }}>
+    <div
+      ref={wrap}
+      style={{
+        position: "relative",
+        width: "100%",
+        height: 1760 * scale,
+        background: "#eef3fb",
+        overflow: "hidden",
+      }}
+    >
       <div
         dir="rtl"
         style={{
+          position: "absolute",
+          top: 0,
+          right: Math.max(0, ((wrap.current?.clientWidth ?? 1408) - 1408 * scale) / 2),
           width: 1408,
           height: 1760,
-          margin: "0 auto",
           transform: `scale(${scale})`,
-          transformOrigin: "top center",
+          transformOrigin: "top right",
           display: "flex",
           fontFamily: "'IBM Plex Sans Arabic','Segoe UI',Tahoma,sans-serif",
           color: "#0a1e4e",
@@ -493,7 +523,7 @@ export function HomeApproved({ data }: { data: HomeData }) {
                 Icon={Banknote}
                 bg="#dcfce7"
                 fg="#16a34a"
-                spark
+                spark={data.sales !== "0 €"}
               />
               <Kpi
                 label="الربح اليوم"
@@ -617,20 +647,73 @@ export function HomeApproved({ data }: { data: HomeData }) {
                   </Link>
                 </div>
                 <div style={{ marginTop: 14 }}>
-                  {data.best.length === 0 && (
-                    <div
-                      style={{
-                        height: 630,
-                        display: "grid",
-                        placeItems: "center",
-                        color: "#64748b",
-                        fontSize: 19,
-                        fontWeight: 700,
-                      }}
-                    >
-                      لا مبيعات اليوم
-                    </div>
-                  )}
+                  {data.best.length === 0 &&
+                    [1, 2, 3, 4, 5].map((rank) => (
+                      <div
+                        key={rank}
+                        style={{
+                          height: 126,
+                          borderTop: "1px solid #e8eef7",
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 16,
+                          boxSizing: "border-box",
+                          color: "#94a3b8",
+                        }}
+                      >
+                        <span
+                          style={{
+                            width: 42,
+                            height: 42,
+                            borderRadius: "50%",
+                            display: "grid",
+                            placeItems: "center",
+                            color: "#fff",
+                            fontWeight: 900,
+                            fontSize: 20,
+                            background: rank === 1 ? "#f97316" : "#8a7f72",
+                            flex: "0 0 42px",
+                          }}
+                        >
+                          {rank}
+                        </span>
+                        <span
+                          style={{
+                            width: 104,
+                            height: 90,
+                            borderRadius: 14,
+                            border: "1px solid #e2e8f0",
+                            display: "grid",
+                            placeItems: "center",
+                            background: "#f8fafc",
+                            flex: "0 0 104px",
+                          }}
+                        >
+                          <Package size={34} />
+                        </span>
+                        <div style={{ width: 292, fontSize: 19, fontWeight: 700 }}>
+                          {rank === 1 ? "لا مبيعات اليوم" : "—"}
+                        </div>
+                        <div style={{ textAlign: "center", width: 66 }}>
+                          <div
+                            style={{
+                              background: "#f1f5f9",
+                              border: "1px solid #e2e8f0",
+                              borderRadius: 10,
+                              padding: "6px 0",
+                              fontSize: 20,
+                              fontWeight: 800,
+                            }}
+                          >
+                            0
+                          </div>
+                          <div style={{ fontSize: 13, marginTop: 4 }}>قطعة</div>
+                        </div>
+                        <div style={{ flex: 1, textAlign: "left", fontSize: 21, fontWeight: 800 }}>
+                          0 €
+                        </div>
+                      </div>
+                    ))}
                   {data.best.map((b, i) => (
                     <div
                       key={b.name + i}
@@ -785,16 +868,19 @@ export function HomeApproved({ data }: { data: HomeData }) {
                   style={{
                     position: "absolute",
                     top: 18,
-                    left: 18,
-                    width: 28,
+                    left: 14,
+                    minWidth: 28,
                     height: 28,
-                    borderRadius: "50%",
+                    padding: "0 9px",
+                    borderRadius: 99,
+                    whiteSpace: "nowrap",
+                    direction: "ltr",
                     background: "#ef4444",
                     color: "#fff",
                     display: "grid",
                     placeItems: "center",
                     fontWeight: 900,
-                    fontSize: 15,
+                    fontSize: 13,
                   }}
                 >
                   {data.alertTotal}
@@ -818,8 +904,8 @@ export function HomeApproved({ data }: { data: HomeData }) {
                   fg="#d97706"
                   Icon={TriangleAlert}
                 />
-                {data.review.map((r) => (
-                  <div key={r.title} style={alertRow}>
+                {data.review.map((r, ri) => (
+                  <div key={r.title + ri} style={alertRow}>
                     <i style={blueDot} />
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div
@@ -861,11 +947,15 @@ export function HomeApproved({ data }: { data: HomeData }) {
                   fg="#dc2626"
                   Icon={Package}
                 />
-                {data.zero.map((r) => (
-                  <div key={r.title} style={alertRow}>
-                    <Link to="/traders" style={smallBtn}>
-                      إعادة الطلب
-                    </Link>
+                {data.zero.map((r, ri) => (
+                  <div key={r.title + ri} style={alertRow}>
+                    {r.title !== "—" ? (
+                      <Link to="/traders" style={smallBtn}>
+                        إعادة الطلب
+                      </Link>
+                    ) : (
+                      <span style={{ width: 62 }} />
+                    )}
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div
                         style={{
@@ -906,11 +996,15 @@ export function HomeApproved({ data }: { data: HomeData }) {
                   fg="#2563eb"
                   Icon={RefreshCcw}
                 />
-                {data.reorder.map((r) => (
-                  <div key={r.title} style={alertRow}>
-                    <Link to="/traders" style={smallBtn}>
-                      طلب الآن
-                    </Link>
+                {data.reorder.map((r, ri) => (
+                  <div key={r.title + ri} style={alertRow}>
+                    {r.title !== "—" ? (
+                      <Link to="/traders" style={smallBtn}>
+                        طلب الآن
+                      </Link>
+                    ) : (
+                      <span style={{ width: 62 }} />
+                    )}
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div
                         style={{
@@ -1165,7 +1259,7 @@ function Kpi({
           marginTop: 14,
         }}
       >
-        ↑ {delta}
+        {delta === "0%" ? delta : `↑ ${delta}`}
       </span>
       <div style={{ fontSize: 16, color: "#475569", marginTop: 10 }}>مقارنة بالأمس</div>
       {spark ? (

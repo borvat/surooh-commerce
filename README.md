@@ -28,3 +28,11 @@ bun run check   # typecheck + lint + tests + build
 ```
 Database: schema in `supabase/migrations/` (historical files are immutable),
 demo data only in `supabase/seed.sql`. CI runs the same checks on every PR.
+
+## Bol source ownership
+
+Bol is the source of marketplace facts. Use one live ingestion owner per
+retailer and scope; applications that need the same data should consume the
+owner's verified read projection instead of polling the same live credentials.
+See [runtime ownership and cleanup](docs/bol-runtime-ownership.md) before
+connecting a copy, setting up a scheduler, or retiring an existing reader.
